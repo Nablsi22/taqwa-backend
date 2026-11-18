@@ -98,6 +98,20 @@ export class StudentsService {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
+  // COURSE FILTER FOR ATTENDANCE — same termId semantics as resolveTermWhere.
+  //
+  // Attendance has no course column, so a mark belongs to the course whose
+  // dates contain its day (TermsService.attendanceWindow). Without this, the
+  // attendance counts below added up every course since the student joined.
+  // ═══════════════════════════════════════════════════════════════════════════
+  private async resolveAttendanceWhere(
+    explicit?: number | null,
+  ): Promise<Prisma.AttendanceWhereInput> {
+    const course = await this.termsService.attendanceWindow(explicit);
+    return course.date ? { date: course.date } : {};
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
   // AGE → DATE-OF-BIRTH RANGE
   //
   // Filtering is translated into a bounded range on `dateOfBirth` rather than
@@ -358,13 +372,23 @@ export class StudentsService {
       where.id = { in: juzFilteredIds };
     }
 
+    // ── Filter points by active term so totalPoints reflects current chapter ──
+    // The two counters follow the same course as the points.
+    const termWhere = await this.resolveTermWhere(termId);
+    const attendanceWhere = await this.resolveAttendanceWhere(termId);
+
     const findManyArgs: Prisma.StudentFindManyArgs = {
       where,
       orderBy: { fullName: 'asc' },
       include: {
         user: { select: { username: true } },
         instructor: { include: { user: { select: { username: true } } } },
-        _count: { select: { attendance: true, pointsLog: true } },
+        _count: {
+          select: {
+            attendance: { where: attendanceWhere },
+            pointsLog: { where: termWhere },
+          },
+        },
       },
       ...(all ? { take: 2000 } : { skip, take: limit }),
     };
@@ -375,9 +399,6 @@ export class StudentsService {
     ]);
 
     const studentIds = students.map((s) => s.id);
-
-    // ── Filter points by active term so totalPoints reflects current chapter ──
-    const termWhere = await this.resolveTermWhere(termId);
 
     // ═══════════════════════════════════════════════════════════════════════
     // TOTALS — amounts are persisted ALREADY SIGNED.
@@ -521,6 +542,7 @@ export class StudentsService {
 
   async findOne(id: string, params?: { termId?: number | null }) {
     const termWhere = await this.resolveTermWhere(params?.termId);
+    const attendanceWhere = await this.resolveAttendanceWhere(params?.termId);
 
     const student = await this.prisma.student.findUnique({
       where: { id },
@@ -528,6 +550,7 @@ export class StudentsService {
         user: { select: { username: true } },
         instructor: { include: { user: { select: { username: true } } } },
         attendance: {
+          where: attendanceWhere, // ◄── same course as the points
           orderBy: { date: 'desc' },
           take: 30,
         },
@@ -537,7 +560,12 @@ export class StudentsService {
           take: 50,
           include: { category: true },
         },
-        _count: { select: { attendance: true, pointsLog: true } },
+        _count: {
+          select: {
+            attendance: { where: attendanceWhere },
+            pointsLog: { where: termWhere },
+          },
+        },
       },
     });
 
@@ -681,10 +709,11 @@ export class StudentsService {
   async getStudentStats(id: string, params?: { termId?: number | null }) {
     const student = await this.findOne(id, params);
     const termWhere = await this.resolveTermWhere(params?.termId);
+    const attendanceWhere = await this.resolveAttendanceWhere(params?.termId);
 
     const attendanceCount = await this.prisma.attendance.groupBy({
       by: ['status'],
-      where: { studentId: id },
+      where: { studentId: id, ...attendanceWhere },
       _count: true,
     });
 
@@ -955,4 +984,4 @@ export class StudentsService {
       credentials: results,
     };
   }
-}
+}

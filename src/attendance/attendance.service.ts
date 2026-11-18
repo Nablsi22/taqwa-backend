@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { AttendanceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PointRulesService } from '../point-rules/point-rules.service';
 import {
@@ -337,19 +338,28 @@ export class AttendanceService {
       page?: number;
       limit?: number;
       month?: string;
+      termId?: number | null;
     },
   ) {
-    const { page = 1, limit = 30, month } = params || {};
+    const { page = 1, limit = 30, month, termId } = params || {};
     const skip = (page - 1) * limit;
-    const where: any = { studentId };
+
+    // The list and the summary count ONE course, like the student's points:
+    // the active course unless termId says otherwise (0 = every course).
+    // Before this, the summary counted every mark since the student joined.
+    const course = await this.termsService.attendanceWindow(termId);
+    const inCourse: Prisma.AttendanceWhereInput = course.date
+      ? { studentId, date: course.date }
+      : { studentId };
+
+    const where: Prisma.AttendanceWhereInput = { ...inCourse };
     if (month) {
       const [year, m] = month.split('-').map(Number);
-      where.date = {
-        gte: new Date(year, m - 1, 1),
-        lt: new Date(year, m, 1),
-      };
+      where.AND = [
+        { date: { gte: new Date(year, m - 1, 1), lt: new Date(year, m, 1) } },
+      ];
     }
-    const [records, total] = await Promise.all([
+    const [records, total, summary] = await Promise.all([
       this.prisma.attendance.findMany({
         where,
         skip,
@@ -357,19 +367,26 @@ export class AttendanceService {
         orderBy: { date: 'desc' },
       }),
       this.prisma.attendance.count({ where }),
+      this.prisma.attendance.groupBy({
+        by: ['status', 'excused'],
+        where: inCourse,
+        _count: true,
+      }),
     ]);
-    const summary = await this.prisma.attendance.groupBy({
-      by: ['status'],
-      where: { studentId },
-      _count: true,
-    });
+    const count = (status: AttendanceStatus, excusedOnly = false) =>
+      summary
+        .filter((s) => s.status === status && (!excusedOnly || s.excused))
+        .reduce((n, s) => n + s._count, 0);
     return {
       data: records,
       summary: {
-        present: summary.find((s) => s.status === 'PRESENT')?._count || 0,
-        late: summary.find((s) => s.status === 'LATE')?._count || 0,
-        absent: summary.find((s) => s.status === 'ABSENT')?._count || 0,
+        present: count(AttendanceStatus.PRESENT),
+        late: count(AttendanceStatus.LATE),
+        // Every absence, excused ones included — the meaning older apps read.
+        absent: count(AttendanceStatus.ABSENT),
+        excused: count(AttendanceStatus.ABSENT, true),
       },
+      termId: course.termId,
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }

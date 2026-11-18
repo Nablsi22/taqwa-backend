@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateTermDto } from './dto/create-term.dto';
 import { UpdateTermDto } from './dto/update-term.dto';
@@ -80,6 +81,47 @@ export class TermsService {
 
   invalidateCache(): void {
     this.cache = null;
+  }
+
+  /**
+   * The days of attendance that belong to a course, as a filter on
+   * `attendance.date`.
+   *
+   * The attendance table has no course column: a mark belongs to the course
+   * whose dates contain its day. That is the rule winter-2026-split used to
+   * file attendance points, and the one the attendance-stats screens apply,
+   * so attendance counts agree with both — and with the course's points.
+   *
+   *   undefined / null → the active course (none active → every day)
+   *   0                → every course (admin viewing the full history)
+   *   > 0              → that course; an unknown id matches no day, the way
+   *                      an unknown termId reads no points
+   *
+   * `termId` is the course actually counted (null = every day), so a
+   * response can echo it the way the points endpoints do.
+   */
+  async attendanceWindow(
+    explicit?: number | null,
+  ): Promise<{ termId: number | null; date?: Prisma.DateTimeFilter }> {
+    if (explicit === 0) return { termId: null };
+    const termId =
+      typeof explicit === 'number' && explicit > 0
+        ? explicit
+        : await this.getActiveTermId();
+    if (termId == null) return { termId: null };
+
+    const term = await this.prisma.term.findUnique({
+      where: { id: termId },
+      select: { startDate: true, endDate: true },
+    });
+    if (!term) return { termId, date: { in: [] } };
+
+    return {
+      termId,
+      date: term.endDate
+        ? { gte: term.startDate, lte: term.endDate }
+        : { gte: term.startDate },
+    };
   }
 
   /**
