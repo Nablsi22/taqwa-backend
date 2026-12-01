@@ -1,0 +1,118 @@
+/* eslint-disable @typescript-eslint/no-unsafe-argument --
+   Hand-rolled Prisma doubles are untyped by design. */
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { FajrService } from './fajr.service';
+import { FAJR_RULES } from './fajr.rules';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// «فرسان الفجر» — the rules being protected:
+//   • one Fajr per student per day, worth FAJR_RULES.points;
+//   • credited to the ACTIVE course;
+//   • any instructor may record any student, except a student in «عزل»;
+//   • only whoever recorded it (or an admin) may undo it.
+// ═══════════════════════════════════════════════════════════════════════════
+
+function build(opts: { existing?: any; holdingPool?: boolean } = {}) {
+  const created: any[] = [];
+  const deleted: string[] = [];
+  const pointsLog = {
+    findFirst: jest.fn().mockResolvedValue(opts.existing ?? null),
+    create: jest.fn().mockImplementation(({ data }) => {
+      created.push(data);
+      return Promise.resolve({ id: 'log1' });
+    }),
+    count: jest.fn().mockResolvedValue(3),
+    delete: jest.fn().mockImplementation(({ where }) => {
+      deleted.push(where.id);
+      return Promise.resolve({});
+    }),
+  };
+  const prisma: any = {
+    student: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 's1',
+        fullName: 'محمد',
+        deletedAt: null,
+        instructor: { isHoldingPool: !!opts.holdingPool },
+      }),
+    },
+    pointCategory: { findFirst: jest.fn().mockResolvedValue({ id: 'c1' }) },
+    pointsLog,
+    $transaction: (fn: any) =>
+      fn({ $queryRaw: jest.fn().mockResolvedValue([{ ok: 1 }]), pointsLog }),
+  };
+  const terms: any = {
+    requireActiveTermId: jest.fn().mockResolvedValue(7),
+    getActiveTermId: jest.fn().mockResolvedValue(7),
+    resolveRecordTimestamp: jest.fn().mockResolvedValue(undefined),
+  };
+  return { service: new FajrService(prisma, terms), created, deleted };
+}
+
+const teacher = { userId: 'u1', role: 'INSTRUCTOR' };
+
+describe('FajrService', () => {
+  it('records today’s Fajr in the active course', async () => {
+    const { service, created } = build();
+    const res = await service.attend(teacher, { studentId: 's1' });
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      studentId: 's1',
+      amount: FAJR_RULES.points,
+      sourceType: 'FAJR',
+      termId: 7,
+      awardedBy: 'u1',
+    });
+    expect(created[0].sourceId).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(res.data.courseCount).toBe(3);
+  });
+
+  it('refuses a second Fajr on the same day', async () => {
+    const { service, created } = build({ existing: { id: 'old' } });
+    await expect(
+      service.attend(teacher, { studentId: 's1' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(created).toHaveLength(0);
+  });
+
+  it('refuses a student in «عزل»', async () => {
+    const { service } = build({ holdingPool: true });
+    await expect(
+      service.attend(teacher, { studentId: 's1' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('refuses a future day', async () => {
+    const { service } = build();
+    await expect(
+      service.attend(teacher, { studentId: 's1', date: '2999-01-01' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('lets only the recorder undo', async () => {
+    const existing = { id: 'log9', awardedBy: 'u2', termId: 7 };
+    const other = build({ existing });
+    await expect(
+      other.service.undo(teacher, { studentId: 's1' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(other.deleted).toHaveLength(0);
+
+    const own = build({ existing: { ...existing, awardedBy: 'u1' } });
+    await own.service.undo(teacher, { studentId: 's1' });
+    expect(own.deleted).toEqual(['log9']);
+  });
+
+  it('never undoes a closed course’s Fajr', async () => {
+    const { service, deleted } = build({
+      existing: { id: 'log9', awardedBy: 'u1', termId: 3 },
+    });
+    await expect(
+      service.undo(teacher, { studentId: 's1' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(deleted).toHaveLength(0);
+  });
+});

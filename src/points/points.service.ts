@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TermsService } from '../terms/terms.service';
 import { AwardPointsDto } from './dto/award-points.dto';
+import { FAJR_RULES } from '../fajr/fajr.rules';
 
 /**
  * DTO for the manual award endpoint. Either `ruleId` (for predefined
@@ -307,7 +308,12 @@ export class PointsService {
       totalPoints: totalPointsNumber,
       data: logs.map((log) => {
         const sourceTypeKey = this.normalizeSourceType(log.sourceType);
-        const displayLabel = this.labelForSourceType(sourceTypeKey);
+        // «فرسان الفجر» keeps sourceType MANUAL for older APKs; only the
+        // label tells it apart.
+        const displayLabel =
+          log.sourceType === FAJR_RULES.sourceType
+            ? FAJR_RULES.displayLabel
+            : this.labelForSourceType(sourceTypeKey);
         return {
           id: log.id,
           description:
