@@ -216,6 +216,77 @@ export class FajrService {
   }
 
   // ───────────────────────────────────────────────────────────────────────
+  // One student's Fajr record — every course, current course first
+  // ───────────────────────────────────────────────────────────────────────
+
+  async history(viewer: Viewer, studentId: string) {
+    const student = await this.prisma.student.findUnique({
+      where: { id: studentId },
+      select: { id: true, fullName: true, deletedAt: true },
+    });
+    if (!student || student.deletedAt) {
+      throw new NotFoundException('الطالب غير موجود');
+    }
+
+    const logs = await this.prisma.pointsLog.findMany({
+      where: { studentId, sourceType: FAJR_RULES.sourceType },
+      select: { sourceId: true, awardedBy: true, termId: true },
+      orderBy: { sourceId: 'desc' },
+    });
+
+    const termIds = [
+      ...new Set(
+        logs.map((l) => l.termId).filter((t): t is number => t != null),
+      ),
+    ];
+    const [terms, names] = await Promise.all([
+      this.prisma.term.findMany({
+        where: { OR: [{ id: { in: termIds } }, { isActive: true }] },
+        select: { id: true, nameAr: true, isActive: true, startDate: true },
+      }),
+      this.recorderNames(logs.map((l) => l.awardedBy)),
+    ]);
+
+    const courses = terms
+      .sort((a, b) =>
+        a.isActive === b.isActive
+          ? b.startDate.getTime() - a.startDate.getTime()
+          : a.isActive
+            ? -1
+            : 1,
+      )
+      .map((t) => {
+        const days = logs
+          .filter((l) => l.termId === t.id)
+          .map((l) => ({
+            date: l.sourceId ?? '',
+            recordedBy:
+              l.awardedBy === viewer.userId
+                ? 'أنت'
+                : (names.get(l.awardedBy) ?? null),
+          }));
+        return {
+          termId: t.id,
+          nameAr: t.nameAr,
+          isActive: t.isActive,
+          count: days.length,
+          points: days.length * FAJR_RULES.points,
+          days,
+        };
+      })
+      // A past course with no Fajr says nothing; the current one always shows.
+      .filter((c) => c.isActive || c.count > 0);
+
+    return {
+      studentId: student.id,
+      fullName: student.fullName,
+      pointsPerFajr: FAJR_RULES.points,
+      total: logs.length,
+      courses,
+    };
+  }
+
+  // ───────────────────────────────────────────────────────────────────────
   // Recording
   // ───────────────────────────────────────────────────────────────────────
 

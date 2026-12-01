@@ -115,4 +115,52 @@ describe('FajrService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(deleted).toHaveLength(0);
   });
+  it('groups a student’s Fajr days by course, current course first', async () => {
+    const prisma: any = {
+      student: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 's1', fullName: 'محمد', deletedAt: null }),
+      },
+      pointsLog: {
+        findMany: jest.fn().mockResolvedValue([
+          { sourceId: '2026-11-30', awardedBy: 'u1', termId: 7 },
+          { sourceId: '2026-11-29', awardedBy: 'u2', termId: 7 },
+          { sourceId: '2026-08-01', awardedBy: 'u2', termId: 3 },
+        ]),
+      },
+      term: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 3,
+            nameAr: 'صيفية',
+            isActive: false,
+            startDate: new Date('2026-06-01'),
+          },
+          {
+            id: 7,
+            nameAr: 'شتوية',
+            isActive: true,
+            startDate: new Date('2026-09-19'),
+          },
+        ]),
+      },
+      instructor: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ userId: 'u2', fullName: 'بلال' }]),
+      },
+    };
+    const service = new FajrService(prisma, {} as any);
+    const res = await service.history(teacher, 's1');
+    expect(res.total).toBe(3);
+    expect(res.courses.map((c) => c.termId)).toEqual([7, 3]);
+    expect(res.courses[0].count).toBe(2);
+    expect(res.courses[0].points).toBe(2 * FAJR_RULES.points);
+    expect(res.courses[0].days[0]).toEqual({
+      date: '2026-11-30',
+      recordedBy: 'أنت',
+    });
+    expect(res.courses[0].days[1].recordedBy).toBe('بلال');
+  });
 });

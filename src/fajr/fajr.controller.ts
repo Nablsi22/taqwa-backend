@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Request,
@@ -33,6 +35,19 @@ export class FajrController {
     return this.fajr.board(
       { userId: req.user.id, role: req.user.role },
       q.date,
+    );
+  }
+
+  // GET /api/v1/fajr/student/:studentId/history — the student's Fajr days.
+  @Get('student/:studentId/history')
+  @Roles('ADMIN', 'INSTRUCTOR', 'SUPERVISOR')
+  history(
+    @Param('studentId', new ParseUUIDPipe()) studentId: string,
+    @Request() req: { user: { id: string; role: string } },
+  ) {
+    return this.fajr.history(
+      { userId: req.user.id, role: req.user.role },
+      studentId,
     );
   }
 
