@@ -71,7 +71,6 @@ async function main(): Promise<void> {
           `SELECT student_id, amount::text AS amount, source_type
            FROM points_log
           WHERE term_id = $1
-            AND source_type IS DISTINCT FROM 'FLOOR_ADJUST'
           ORDER BY student_id, created_at, id`,
           term.id,
         );
@@ -91,12 +90,24 @@ async function main(): Promise<void> {
     const info = new Map(result.students.map((s) => [s.id, s]));
     const walk = new Map<
       string,
-      { raw: number; bal: number; redemption: boolean }
+      { raw: number; bal: number; adj: number; redemption: boolean }
     >();
     for (const r of result.rows) {
-      const w = walk.get(r.student_id) ?? { raw: 0, bal: 0, redemption: false };
+      const w = walk.get(r.student_id) ?? {
+        raw: 0,
+        bal: 0,
+        adj: 0,
+        redemption: false,
+      };
       // Work in thousandths: points_log.amount is DECIMAL(7,3).
       const a = Math.round(Number(r.amount) * 1000);
+      // An adjustment already written counts toward today's balance but is
+      // not part of the walk — after the migration, before === after.
+      if (r.source_type === 'FLOOR_ADJUST') {
+        w.adj += a;
+        walk.set(r.student_id, w);
+        continue;
+      }
       w.raw += a;
       if (r.source_type === 'REDEMPTION') {
         w.bal = 0;
@@ -114,7 +125,7 @@ async function main(): Promise<void> {
         father: info.get(id)?.father_name ?? '',
         instructor: info.get(id)?.instructor ?? '',
         deleted: info.get(id)?.deleted ?? false,
-        before: w.raw / 1000,
+        before: (w.raw + w.adj) / 1000,
         after: Math.max(w.bal, w.raw) / 1000,
         redemption: w.redemption,
       }))
