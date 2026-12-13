@@ -10,6 +10,13 @@ import { AwardPointsDto } from './dto/award-points.dto';
 import { FAJR_RULES } from '../fajr/fajr.rules';
 
 /**
+ * points_log.source_type of the one row per (student, active course) that
+ * keeps the balance from going below zero. Written only by the database
+ * trigger from migration 20261213000000_points_floor_at_zero.
+ */
+export const FLOOR_ADJUST_SOURCE = 'FLOOR_ADJUST';
+
+/**
  * DTO for the manual award endpoint. Either `ruleId` (for predefined
  * rules — amount comes from the rule, locked) OR (`amount` + `reason`)
  * for free-form custom points. Never both.
@@ -313,14 +320,13 @@ export class PointsService {
         const displayLabel =
           log.sourceType === FAJR_RULES.sourceType
             ? FAJR_RULES.displayLabel
-            : this.labelForSourceType(sourceTypeKey);
+            : log.sourceType === FLOOR_ADJUST_SOURCE
+              ? 'تسوية الرصيد'
+              : this.labelForSourceType(sourceTypeKey);
         return {
           id: log.id,
           description:
-            log.description ||
-            log.category?.nameAr ||
-            log.category?.name ||
-            '',
+            log.description || log.category?.nameAr || log.category?.name || '',
           displayLabel,
           sourceType: sourceTypeKey,
           categoryName: log.category?.nameAr || log.category?.name || '',
@@ -351,10 +357,13 @@ export class PointsService {
     key: 'MANUAL' | 'RECITATION' | 'ATTENDANCE',
   ): string {
     switch (key) {
-      case 'RECITATION': return 'تسميع';
-      case 'ATTENDANCE': return 'حضور';
+      case 'RECITATION':
+        return 'تسميع';
+      case 'ATTENDANCE':
+        return 'حضور';
       case 'MANUAL':
-      default:           return 'نقاط خاصة';
+      default:
+        return 'نقاط خاصة';
     }
   }
 
@@ -466,10 +475,7 @@ export class PointsService {
         id: s.id,
         fullName: s.fullName,
         instructorName: s.instructor.fullName,
-        totalPoints: s.pointsLog.reduce(
-          (sum, p) => sum + Number(p.amount),
-          0,
-        ),
+        totalPoints: s.pointsLog.reduce((sum, p) => sum + Number(p.amount), 0),
       }))
       .sort((a, b) => b.totalPoints - a.totalPoints)
       .slice(0, limit)
@@ -488,6 +494,13 @@ export class PointsService {
       where: { id: logId },
     });
     if (!log) throw new NotFoundException('سجل النقاط غير موجود');
+    // Maintained by the database (migration points_floor_at_zero): it is
+    // re-computed from the rest of the ledger, so deleting it means nothing.
+    if (log.sourceType === FLOOR_ADJUST_SOURCE) {
+      throw new BadRequestException(
+        'هذا سطر تسوية تلقائي يُبقي الرصيد فوق الصفر، ولا يُحذف يدوياً',
+      );
+    }
 
     await this.prisma.pointsLog.delete({ where: { id: logId } });
     return { message: 'تم حذف سجل النقاط بنجاح' };
@@ -515,9 +528,7 @@ export class PointsService {
     if (data.defaultValue !== undefined) {
       const numVal = Number(data.defaultValue);
       if (isNaN(numVal) || !Number.isInteger(numVal)) {
-        throw new BadRequestException(
-          'القيمة الافتراضية يجب أن تكون عدد صحيح',
-        );
+        throw new BadRequestException('القيمة الافتراضية يجب أن تكون عدد صحيح');
       }
       updateData.defaultValue = numVal;
     }
