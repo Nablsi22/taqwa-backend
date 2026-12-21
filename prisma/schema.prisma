@@ -469,3 +469,39 @@ model HadithRecitation {
   @@unique([studentId, hadithNumber])
   @@map("hadith_recitations")
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// «بيت الطالب» — added 2026-12-21 by migration 20261221000000_student_hub
+// (additive). Scalar-only models; the code reads and writes both tables with
+// raw SQL (src/hub/), so they are here only to keep the schema and the
+// database in step.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// One JSON value per key. 'hub' = what an admin corrects without a new app:
+/// Hijri month starts, prayer-time adjustments, the dhikr goal, app updates.
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @default(now()) @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  @@map("app_settings")
+}
+
+/// One student's day in «بيت الطالب»: kind CHALLENGE / DHIKR / QUIZ.
+/// Earns and deducts no points.
+model HubActivity {
+  id        String   @id
+  userId    String   @map("user_id")
+  day       DateTime @db.Date
+  kind      String
+  ref       String   @default("")
+  value     Int      @default(0)
+  meta      Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  @@unique([userId, day, kind, ref], map: "hub_activity_user_day_kind_ref_key")
+  @@index([day, kind], map: "hub_activity_day_kind_idx")
+  @@map("hub_activity")
+}

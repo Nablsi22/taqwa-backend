@@ -12,6 +12,7 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { OwnStudentGuard } from '../auth/guards/own-student.guard';
 import { FajrService } from './fajr.service';
 import { FajrDayQueryDto, FajrMarkDto } from './fajr.dto';
 
@@ -39,8 +40,10 @@ export class FajrController {
   }
 
   // GET /api/v1/fajr/student/:studentId/history — the student's Fajr days.
+  // A student's own account reads its own record only (OwnStudentGuard).
   @Get('student/:studentId/history')
-  @Roles('ADMIN', 'INSTRUCTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'INSTRUCTOR', 'SUPERVISOR', 'STUDENT')
+  @UseGuards(OwnStudentGuard)
   history(
     @Param('studentId', new ParseUUIDPipe()) studentId: string,
     @Request() req: { user: { id: string; role: string } },

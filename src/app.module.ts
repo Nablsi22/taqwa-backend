@@ -24,6 +24,7 @@ import { SupervisorModule } from './supervisor/supervisor.module';
 import { ScheduledNotificationsModule } from './scheduled-notifications/scheduled-notifications.module';
 import { QuranPagesModule } from './quran-pages/quran-pages.module';
 import { FajrModule } from './fajr/fajr.module';
+import { HubModule } from './hub/hub.module';
 
 @Module({
   imports: [
@@ -58,6 +59,8 @@ import { FajrModule } from './fajr/fajr.module';
     // Mushaf page images for the web app (same origin; see the module).
     QuranPagesModule,
     FajrModule,
+    // «بيت الطالب»: Damascus prayer times, Hijri calendar, the students' corner.
+    HubModule,
   ],
   providers: [
     {
