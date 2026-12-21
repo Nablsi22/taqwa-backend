@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -9,6 +11,7 @@ import {
   IsUUID,
   Matches,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { HUB_RULES, SALAM_MESSAGES } from './hub.rules';
@@ -80,4 +83,18 @@ export class QuizResultDto {
 export class HubSettingsDto {
   @IsObject()
   settings: Record<string, unknown>;
+}
+
+/** PUT /hub/occasions — checked item by item in occasions.ts. */
+export class OccasionsDto {
+  @IsArray()
+  @ArrayMaxSize(30)
+  occasions: unknown[];
+}
+
+/** PUT /hub/occasions/:id/image — base64 JPG, PNG or WEBP. */
+export class OccasionImageDto {
+  @IsString()
+  @MaxLength(1_000_000)
+  data: string;
 }

@@ -14,6 +14,7 @@ import { FAJR_RULES } from '../fajr/fajr.rules';
 import { CalendarService } from './calendar.service';
 import { HubSettingsService } from './hub-settings.service';
 import { PresenceService } from './presence.service';
+import { OccasionsService } from './occasions.service';
 import { HUB_RULES, SALAM_MESSAGES, challengeOf } from './hub.rules';
 import { addDaysIso } from './calendar/hijri';
 import { QuizResultDto, SalamDto } from './hub.dto';
@@ -44,6 +45,7 @@ export class HubService {
     private readonly calendar: CalendarService,
     private readonly settings: HubSettingsService,
     private readonly presence: PresenceService,
+    private readonly occasions: OccasionsService,
   ) {}
 
   private today(): string {
@@ -92,16 +94,19 @@ export class HubService {
     const me = await this.maybeMe(viewer);
     if (me) this.presence.touch(me.studentId);
     const day = this.today();
-    const [s, challenge, dhikr, fajr, quiz, unreadSalam] = await Promise.all([
-      this.settings.get(),
-      this.challengeState(me, day),
-      this.dhikrState(me, day),
-      this.fajrState(me, day),
-      this.quizState(me, day),
-      me ? this.unreadCount(me.userId) : Promise.resolve(0),
-    ]);
+    const [s, challenge, dhikr, fajr, quiz, unreadSalam, occasion] =
+      await Promise.all([
+        this.settings.get(),
+        this.challengeState(me, day),
+        this.dhikrState(me, day),
+        this.fajrState(me, day),
+        this.quizState(me, day),
+        me ? this.unreadCount(me.userId) : Promise.resolve(0),
+        this.occasions.active(),
+      ]);
     return {
       day,
+      occasion,
       onlineCount: this.othersOnline(me).length,
       unreadSalam,
       challenge,

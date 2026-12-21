@@ -1,11 +1,11 @@
 {
     "appVersion":  "1.1.0+22",
-    "gitCommit":  "c2bac5d",
+    "gitCommit":  "72994e5",
     "gitDirty":  true,
-    "builtAt":  "2026-12-21T15:01:09.4353083Z",
+    "builtAt":  "2026-12-21T16:50:45.3695715Z",
     "flutter":  "3.47.0",
     "firebaseJsSdk":  "12.9.0",
     "files":  54,
-    "bytes":  46892403,
-    "mainDartJsSha256":  "7ff4e90c2a7be5ca3a07334d744925aac7fdf33ef397fae01e49d0c9c1667f55"
+    "bytes":  46942511,
+    "mainDartJsSha256":  "6e492518cde099d0403cc8126167c56564f7aa866c289089a7310a218693a9ed"
 }
