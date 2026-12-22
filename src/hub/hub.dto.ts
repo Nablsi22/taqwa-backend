@@ -98,3 +98,41 @@ export class OccasionImageDto {
   @MaxLength(1_000_000)
   data: string;
 }
+
+/** POST /hub/photos — checked again in PhotosService. */
+export class AddPhotoDto {
+  @IsString()
+  @MaxLength(1_700_000)
+  data: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  caption?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  days?: number;
+}
+
+/** PATCH /hub/photos/:id — an empty caption removes it. */
+export class UpdatePhotoDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  caption?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  days?: number;
+}

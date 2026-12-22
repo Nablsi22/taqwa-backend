@@ -505,3 +505,20 @@ model HubActivity {
   @@index([day, kind], map: "hub_activity_day_kind_idx")
   @@map("hub_activity")
 }
+
+/// «صور الفجر»: pictures an admin shows on the students' Fajr tab until
+/// expiresAt; the server deletes them three days after that.
+model HubPhoto {
+  id        String   @id @db.Uuid
+  caption   String?  @db.VarChar(120)
+  mime      String   @db.VarChar(20)
+  data      Bytes
+  bytes     Int
+  enabled   Boolean  @default(true)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  createdBy String?  @map("created_by")
+
+  @@index([expiresAt])
+  @@map("hub_photos")
+}
