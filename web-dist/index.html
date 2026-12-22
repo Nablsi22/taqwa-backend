@@ -29,30 +29,136 @@
   <title>التقوى</title>
 
   <style>
-    html, body { margin: 0; height: 100%; background: #0D1B2A; }
+    /* ── Splash, shown while the app downloads. It matches
+       lib/core/widgets/taqwa_splash.dart point for point (sizes, colours,
+       timings), so the hand-over to the app's first frame is invisible:
+       change one, change the other. Its pictures and font are the app's own
+       assets, so the app finds them already in the browser's cache. ── */
+    @font-face {
+      font-family: "TaqwaRuqaa";
+      src: url("assets/assets/fonts/ArefRuqaa-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-display: block;
+    }
+    html, body { margin: 0; height: 100%; background: #061021; }
     #taqwa-splash {
-      position: fixed; inset: 0; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 18px;
-      background: linear-gradient(180deg, #0D1B2A 0%, #16213E 70%, #1B4F72 100%);
-      color: rgba(255, 255, 255, 0.55);
-      font: 14px/1.6 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      position: fixed; inset: 0; overflow: hidden;
+      display: flex; flex-direction: column; align-items: center;
+      padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+      background: linear-gradient(180deg, #061021 0%, #0A1A31 45%, #0F2C4E 100%);
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      -webkit-user-select: none; user-select: none;
     }
-    #taqwa-splash img { width: 112px; height: 112px; border-radius: 28px; box-shadow: 0 0 40px rgba(212, 172, 13, 0.18); }
-    #taqwa-splash .bar { width: 120px; height: 3px; border-radius: 3px; overflow: hidden; background: rgba(212, 172, 13, 0.15); }
+    #taqwa-splash .pattern {
+      position: absolute; inset: 0; opacity: 0.055;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23E3BE5A' stroke-width='1'%3E%3Cpath d='M36 6 L44.5 27.5 L66 36 L44.5 44.5 L36 66 L27.5 44.5 L6 36 L27.5 27.5 Z'/%3E%3Cpath d='M15 15 L36 23 L57 15 L49 36 L57 57 L36 49 L15 57 L23 36 Z'/%3E%3Ccircle cx='36' cy='36' r='6'/%3E%3C/g%3E%3C/svg%3E");
+      background-size: 72px 72px; background-position: center;
+      -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, #000 0%, transparent 75%);
+              mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, #000 0%, transparent 75%);
+    }
+    #taqwa-splash .glow {
+      position: absolute; left: 50%; top: 38%; width: 560px; height: 560px;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(circle, rgba(227,190,90,0.15) 0%, rgba(227,190,90,0.05) 35%, rgba(227,190,90,0) 68%);
+    }
+    #taqwa-splash .spacer-top { flex: 5; }
+    #taqwa-splash .spacer-bottom { flex: 6; }
+    #taqwa-splash .emblem { position: relative; width: 220px; height: 276px; flex: none; }
+    #taqwa-splash .emblem svg { position: absolute; inset: 0; overflow: visible; }
+    #taqwa-splash .arch {
+      fill: none; stroke: #E3BE5A; stroke-linecap: round; stroke-linejoin: round;
+      stroke-dasharray: 760; stroke-dashoffset: 760;
+      animation: ts-draw 0.9s cubic-bezier(.65,0,.35,1) forwards;
+    }
+    #taqwa-splash .arch.outer { stroke-width: 1.6; }
+    #taqwa-splash .arch.inner { stroke-width: 1; stroke-opacity: 0.38; animation-delay: .12s; }
+    #taqwa-splash .niche { fill: url(#ts-niche); opacity: 0; animation: ts-fade .8s ease-out .35s forwards; }
+    #taqwa-splash .finial { fill: #E3BE5A; opacity: 0; animation: ts-fade .4s ease-out .75s forwards; }
+    #taqwa-splash .base { stroke: #E3BE5A; stroke-width: 1.6; stroke-linecap: round; opacity: 0; animation: ts-fade .5s ease-out .6s forwards; }
+    #taqwa-splash .mosque {
+      position: absolute; left: 24px; bottom: 6px; width: 172px; height: auto;
+      opacity: 0; transform: translateY(10px);
+      animation: ts-rise .8s cubic-bezier(.2,.7,.2,1) .3s forwards;
+      filter: drop-shadow(0 6px 18px rgba(0,0,0,.35));
+    }
+    #taqwa-splash .title {
+      width: 240px; height: 97px; margin-top: 26px; flex: none;
+      background: linear-gradient(100deg, #B8892B 0%, #E3BE5A 30%, #FFF1C2 46%, #E3BE5A 62%, #B8892B 100%);
+      background-size: 300% 100%; background-position: 100% 0;
+      -webkit-mask: url("assets/assets/images/splash_title.png") center / contain no-repeat;
+              mask: url("assets/assets/images/splash_title.png") center / contain no-repeat;
+      opacity: 0; transform: scale(.96);
+      animation: ts-in .7s ease-out .7s forwards, ts-shine 3.2s ease-in-out 1.4s infinite;
+    }
+    #taqwa-splash .rule { margin-top: 14px; width: 180px; height: 10px; flex: none; opacity: 0; animation: ts-fade .6s ease-out 1s forwards; }
+    #taqwa-splash .motto {
+      margin-top: 10px; flex: none;
+      font: 700 22px/1.6 "TaqwaRuqaa", serif; color: #EBCB78;
+      opacity: 0; animation: ts-fade .6s ease-out 1.05s forwards;
+    }
+    #taqwa-splash .bar {
+      position: relative; width: 132px; height: 2.5px; border-radius: 3px; overflow: hidden; flex: none;
+      background: rgba(227,190,90,0.14); opacity: 0; animation: ts-fade .5s ease-out 1.3s forwards;
+    }
     #taqwa-splash .bar::after {
-      content: ""; display: block; width: 40%; height: 100%; background: #D4AC0D;
-      animation: taqwa-slide 1.2s ease-in-out infinite;
+      content: ""; position: absolute; top: 0; bottom: 0; width: 40%;
+      background: linear-gradient(90deg, rgba(227,190,90,0), #E3BE5A 50%, rgba(227,190,90,0));
+      animation: ts-sweep 1.4s ease-in-out infinite;
     }
-    @keyframes taqwa-slide { from { transform: translateX(160%); } to { transform: translateX(-160%); } }
-    @media (prefers-reduced-motion: reduce) { #taqwa-splash .bar::after { animation: none; width: 100%; } }
+    #taqwa-splash .slow {
+      height: 20px; margin: 10px 0 34px; flex: none;
+      font: 12px/20px system-ui, sans-serif; color: rgba(255,255,255,.5);
+      opacity: 0; animation: ts-fade .6s ease-out 6s forwards;
+    }
     noscript { position: fixed; inset: auto 0 24px; text-align: center; color: #fff; font: 14px system-ui, sans-serif; }
+    @keyframes ts-draw { to { stroke-dashoffset: 0; } }
+    @keyframes ts-fade { to { opacity: 1; } }
+    @keyframes ts-rise { to { opacity: 1; transform: none; } }
+    @keyframes ts-in { to { opacity: 1; transform: none; } }
+    @keyframes ts-shine { 0% { background-position: 100% 0; } 45%, 100% { background-position: 0% 0; } }
+    @keyframes ts-sweep { from { left: 100%; } to { left: -40%; } }
+    @media (prefers-reduced-motion: reduce) {
+      #taqwa-splash *, #taqwa-splash *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+      #taqwa-splash .slow { animation-delay: 6s !important; }
+    }
   </style>
 </head>
 <body>
-  <div id="taqwa-splash" role="status" aria-live="polite">
-    <img src="icons/Icon-192.png" alt="جامع التقوى" width="112" height="112">
+  <div id="taqwa-splash" role="status" aria-live="polite" aria-label="جارٍ تحميل تطبيق جامع التقوى">
+    <div class="pattern" aria-hidden="true"></div>
+    <div class="glow" aria-hidden="true"></div>
+    <div class="spacer-top"></div>
+    <div class="emblem" aria-hidden="true">
+      <svg width="220" height="276" viewBox="0 0 220 276">
+        <defs>
+          <linearGradient id="ts-niche" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#0B1D38" stop-opacity="0.7"/>
+            <stop offset="1" stop-color="#1D4573" stop-opacity="0.55"/>
+          </linearGradient>
+        </defs>
+        <path class="niche" d="M10 276 L10 129.0 C10 63.0 64.0 46.5 110.0 26.5 C156.0 46.5 210 63.0 210 129.0 L210 276 Z"/>
+        <path class="arch outer" d="M1 276 L1 126.3 C1 60.3 60.4 35.2 110.0 15.2 C159.6 35.2 219 60.3 219 126.3 L219 276"/>
+        <path class="arch inner" d="M10 276 L10 129.0 C10 63.0 64.0 46.5 110.0 26.5 C156.0 46.5 210 63.0 210 129.0 L210 276"/>
+        <path class="finial" d="M110 0 L114 6 L110 12 L106 6 Z"/>
+        <line class="base" x1="-14" y1="276" x2="234" y2="276"/>
+      </svg>
+      <img class="mosque" src="assets/assets/images/splash_mosque.png" alt="" width="172" height="155">
+    </div>
+    <div class="title" aria-hidden="true"></div>
+    <svg class="rule" viewBox="0 0 180 10" aria-hidden="true">
+      <defs>
+        <linearGradient id="ts-l" x1="1" x2="0"><stop offset="0" stop-color="#E3BE5A" stop-opacity=".9"/><stop offset="1" stop-color="#E3BE5A" stop-opacity="0"/></linearGradient>
+        <linearGradient id="ts-r" x1="0" x2="1"><stop offset="0" stop-color="#E3BE5A" stop-opacity=".9"/><stop offset="1" stop-color="#E3BE5A" stop-opacity="0"/></linearGradient>
+      </defs>
+      <rect x="6" y="4.5" width="68" height="1" fill="url(#ts-l)"/>
+      <rect x="106" y="4.5" width="68" height="1" fill="url(#ts-r)"/>
+      <circle cx="80" cy="5" r="1.4" fill="#E3BE5A"/><circle cx="100" cy="5" r="1.4" fill="#E3BE5A"/>
+      <path d="M90 1 L94 5 L90 9 L86 5 Z" fill="#E3BE5A"/>
+    </svg>
+    <div class="motto">إلهي أنت مقصودي ورضاك مطلوبي</div>
+    <div class="spacer-bottom"></div>
     <div class="bar" aria-hidden="true"></div>
-    <div>جارٍ التحميل…</div>
+    <div class="slow">يُجهَّز التطبيق لأول مرة، لحظات…</div>
   </div>
   <noscript>يحتاج تطبيق التقوى إلى تفعيل JavaScript في المتصفح.</noscript>
 
