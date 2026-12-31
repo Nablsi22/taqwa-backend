@@ -164,3 +164,68 @@ describe('FajrService', () => {
     expect(res.courses[0].days[1].recordedBy).toBe('بلال');
   });
 });
+
+describe('the board’s week', () => {
+  const students = ['a', 'b', 'c'].map((id) => ({
+    id,
+    fullName: id,
+    fatherName: '',
+  }));
+  function board(logs: { studentId: string; sourceId: string }[], own = 'i1') {
+    const findMany = jest
+      .fn()
+      .mockImplementation(({ where }) =>
+        Promise.resolve(
+          logs
+            .filter((l) =>
+              typeof where.sourceId === 'string'
+                ? l.sourceId === where.sourceId
+                : where.sourceId.in.includes(l.sourceId),
+            )
+            .map((l) => ({ ...l, awardedBy: 'u1' })),
+        ),
+      );
+    const prisma: any = {
+      instructor: {
+        findUnique: jest.fn().mockResolvedValue(own ? { id: own } : null),
+        findMany: jest.fn().mockImplementation(({ where }) =>
+          Promise.resolve(
+            where.userId
+              ? [{ userId: 'u1', fullName: 'أنس' }]
+              : [
+                  { id: 'i1', fullName: 'أنس', students: students.slice(0, 2) },
+                  { id: 'i2', fullName: 'عمر', students: students.slice(2) },
+                ],
+          ),
+        ),
+      },
+      term: { findFirst: jest.fn().mockResolvedValue({ id: 7, nameAr: 'د' }) },
+      pointsLog: { findMany, groupBy: jest.fn().mockResolvedValue([]) },
+    };
+    return new FajrService(prisma, {} as any);
+  }
+
+  it('is seven days, oldest first, his حلقة beside the mosque', async () => {
+    const r = await board([
+      { studentId: 'a', sourceId: '2026-12-31' },
+      { studentId: 'c', sourceId: '2026-12-31' },
+      { studentId: 'a', sourceId: '2026-12-25' },
+      { studentId: 'b', sourceId: '2026-12-25' },
+      { studentId: 'b', sourceId: '2026-12-24' },
+    ]).board(teacher, '2026-12-31');
+    expect(r.week).toHaveLength(7);
+    expect(r.week[0]).toEqual({ date: '2026-12-25', mine: 2, mosque: 2 });
+    expect(r.week[3]).toEqual({ date: '2026-12-28', mine: 0, mosque: 0 });
+    expect(r.week[6]).toEqual({ date: '2026-12-31', mine: 1, mosque: 2 });
+    // The last day is the board itself.
+    expect(r.week[6].mosque).toBe(r.totals.attended);
+  });
+
+  it('counts the mosque alone for a viewer without a حلقة', async () => {
+    const r = await board(
+      [{ studentId: 'a', sourceId: '2026-12-31' }],
+      '',
+    ).board({ userId: 'admin', role: 'ADMIN' }, '2026-12-31');
+    expect(r.week[6]).toEqual({ date: '2026-12-31', mine: 0, mosque: 1 });
+  });
+});

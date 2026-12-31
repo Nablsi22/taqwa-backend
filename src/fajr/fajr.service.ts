@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TermsService } from '../terms/terms.service';
 import { ATTENDANCE_RULES } from '../attendance-stats/attendance-stats.rules';
 import { isCalendarDay, localToday } from '../attendance-stats/meeting-days';
+import { addDaysIso } from '../hub/calendar/hijri';
 import { FAJR_RULES } from './fajr.rules';
 import { FajrMarkDto } from './fajr.dto';
 
@@ -30,6 +31,16 @@ export interface FajrStudent {
   canUndo: boolean;
   /** Fajr prayers attended in the active course. */
   courseCount: number;
+}
+
+/** One day of «أسبوع الفجر». */
+export interface FajrWeekDay {
+  /** 'YYYY-MM-DD'. */
+  date: string;
+  /** From the viewer's own حلقة; 0 when he has none. */
+  mine: number;
+  /** From the whole mosque. */
+  mosque: number;
 }
 
 export interface FajrHalaqa {
@@ -206,6 +217,11 @@ export class FajrService {
       date: day,
       today: this.today(),
       points: FAJR_RULES.points,
+      week: await this.week(
+        day,
+        studentIds,
+        halaqas.find((h) => h.isMine)?.students.map((s) => s.studentId) ?? [],
+      ),
       course: term ? { id: term.id, nameAr: term.nameAr } : null,
       totals: {
         students: studentIds.length,
@@ -213,6 +229,35 @@ export class FajrService {
       },
       halaqas,
     };
+  }
+
+  /** The seven days that end on [day], oldest first. */
+  private async week(
+    day: string,
+    studentIds: string[],
+    mine: string[],
+  ): Promise<FajrWeekDay[]> {
+    const days = Array.from({ length: 7 }, (_, i) => addDaysIso(day, i - 6));
+    const logs =
+      studentIds.length === 0
+        ? []
+        : await this.prisma.pointsLog.findMany({
+            where: {
+              sourceType: FAJR_RULES.sourceType,
+              sourceId: { in: days },
+              studentId: { in: studentIds },
+            },
+            select: { studentId: true, sourceId: true },
+          });
+    const own = new Set(mine);
+    return days.map((date) => {
+      const those = logs.filter((l) => l.sourceId === date);
+      return {
+        date,
+        mine: those.filter((l) => own.has(l.studentId)).length,
+        mosque: those.length,
+      };
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────
