@@ -7,6 +7,7 @@ import {
   Body,
   Param,
   Query,
+  Request,
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
@@ -22,8 +23,14 @@ export class GiftsController {
 
   @Get()
   @Roles('ADMIN', 'INSTRUCTOR', 'STUDENT')
-  findAll(@Query('available') available?: string) {
-    return this.giftsService.findAll(available === 'true');
+  findAll(
+    @Request() req: { user: { role: string } },
+    @Query('available') available?: string,
+  ) {
+    // A gift the admin switched off («متاح للطلاب») is never sent to a student.
+    return this.giftsService.findAll(
+      available === 'true' || req.user.role === 'STUDENT',
+    );
   }
 
   @Get(':id')

@@ -15,6 +15,7 @@ import { CalendarService } from './calendar.service';
 import { HubSettingsService } from './hub-settings.service';
 import { PresenceService } from './presence.service';
 import { OccasionsService } from './occasions.service';
+import { ContestService } from './contest/contest.service';
 import { HUB_RULES, SALAM_MESSAGES, challengeOf } from './hub.rules';
 import { addDaysIso } from './calendar/hijri';
 import { QuizResultDto, SalamDto } from './hub.dto';
@@ -46,6 +47,7 @@ export class HubService {
     private readonly settings: HubSettingsService,
     private readonly presence: PresenceService,
     private readonly occasions: OccasionsService,
+    private readonly contest: ContestService,
   ) {}
 
   private today(): string {
@@ -94,19 +96,35 @@ export class HubService {
     const me = await this.maybeMe(viewer);
     if (me) this.presence.touch(me.studentId);
     const day = this.today();
-    const [s, challenge, dhikr, fajr, quiz, unreadSalam, occasion] =
-      await Promise.all([
-        this.settings.get(),
-        this.challengeState(me, day),
-        this.dhikrState(me, day),
-        this.fajrState(me, day),
-        this.quizState(me, day),
-        me ? this.unreadCount(me.userId) : Promise.resolve(0),
-        this.occasions.active(),
-      ]);
+    const [
+      s,
+      challenge,
+      dhikr,
+      fajr,
+      quiz,
+      unreadSalam,
+      occasion,
+      contest,
+      currentJuz,
+      fajrStreak,
+    ] = await Promise.all([
+      this.settings.get(),
+      this.challengeState(me, day),
+      this.dhikrState(me, day),
+      this.fajrState(me, day),
+      this.quizState(me, day),
+      me ? this.unreadCount(me.userId) : Promise.resolve(0),
+      this.occasions.active(),
+      this.contest.summary(me?.studentId ?? null),
+      this.contest.currentJuz(me?.studentId ?? null),
+      this.contest.myFajr(me?.studentId ?? null),
+    ]);
     return {
       day,
       occasion,
+      contest,
+      currentJuz,
+      fajrStreak,
       onlineCount: this.othersOnline(me).length,
       unreadSalam,
       challenge,
