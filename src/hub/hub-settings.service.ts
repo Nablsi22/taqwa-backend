@@ -101,6 +101,24 @@ export class HubSettingsService {
     return value;
   }
 
+  /**
+   * Changes one part and leaves the rest as it is stored now. Read from the
+   * table, not from the minute-old copy, and any failure to read stops it:
+   * the defaults must never be saved over what is there.
+   */
+  async patch(
+    change: (now: HubSettings) => Partial<HubSettings>,
+    userId: string,
+  ): Promise<HubSettings> {
+    const rows = await this.prisma.$queryRaw<{ value: unknown }[]>`
+      SELECT "value" FROM "app_settings" WHERE "key" = ${SETTINGS_KEY}`;
+    const now = this.sanitize({
+      ...DEFAULT_HUB_SETTINGS,
+      ...((rows[0]?.value as object | null | undefined) ?? {}),
+    });
+    return this.save({ ...now, ...change(now) }, userId);
+  }
+
   /** Stored JSON over the defaults; anything malformed is dropped, never thrown. */
   private merge(stored: unknown): HubSettings {
     if (!stored || typeof stored !== 'object')

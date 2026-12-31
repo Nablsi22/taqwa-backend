@@ -8,10 +8,14 @@ import {
   prayerMinutes,
 } from './calendar/prayer-times';
 import {
+  HijriMonthStart,
+  addDaysIso,
   computedStartOfMonth,
+  hijriChoices,
   monthStarts,
   occasionsOf,
   toHijri,
+  withHijriDay,
 } from './calendar/hijri';
 import { CalendarService } from './calendar.service';
 import {
@@ -151,6 +155,100 @@ describe('Hijri calendar', () => {
     expect(toHijri('2027-02-08', starts)).toMatchObject({ month: 9, day: 1 });
   });
 
+  it('keeps every month at 29 or 30 days, whatever is corrected', () => {
+    const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+    const check = (o: Parameters<typeof monthStarts>[0]) => {
+      const all = monthStarts(o);
+      for (let i = 1; i < all.length; i++) {
+        const length = day(all[i].start) - day(all[i - 1].start);
+        expect([29, 30]).toContain(length);
+      }
+    };
+    check([]);
+    for (const start of ['2026-12-07', '2026-12-09', '2026-12-13'])
+      check([{ year: 1448, month: 7, start, confirmed: true }]);
+    check([
+      { year: 1447, month: 9, start: '2026-02-19', confirmed: true },
+      { year: 1448, month: 7, start: '2026-12-13', confirmed: true },
+      { year: 1448, month: 9, start: '2027-02-09', confirmed: true },
+    ]);
+  });
+
+  it('moves nothing when nothing needs to move', () => {
+    const plain = monthStarts();
+    const one = monthStarts([
+      { year: 1448, month: 7, start: '2026-12-11', confirmed: true },
+    ]);
+    expect(one.filter((m, i) => m.start !== plain[i].start)).toHaveLength(1);
+  });
+
+  it('offers both «30» and «1» around the end of a month', () => {
+    // 1 شوال 1448 by Umm al-Qura, after a رمضان of 29 days.
+    const c = hijriChoices('2027-03-09').map((d) => `${d.day}/${d.month}`);
+    expect(c).toEqual([
+      '27/9',
+      '28/9',
+      '29/9',
+      '30/9',
+      '1/10',
+      '2/10',
+      '3/10',
+      '4/10',
+    ]);
+    expect(hijriChoices('2026-12-31').map((d) => d.day)).toEqual([
+      19, 20, 21, 22, 23, 24, 25,
+    ]);
+  });
+
+  it('makes today exactly what the admin says, on any day of three years', () => {
+    // Said again and again on the same settings, as over a year of use.
+    let overrides: HijriMonthStart[] = [];
+    let seed = 11;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 1100; i++) {
+      const iso = addDaysIso('2026-06-01', i);
+      const choices = hijriChoices(iso);
+      for (const said of choices) {
+        const next = withHijriDay(overrides, iso, said)!;
+        expect(toHijri(iso, monthStarts(next))).toMatchObject({
+          ...said,
+          confirmed: true,
+        });
+      }
+      if (rnd() < 0.2) {
+        const said = choices[Math.floor(rnd() * choices.length)];
+        overrides = withHijriDay(overrides, iso, said)!;
+      }
+    }
+  });
+
+  it('refuses a date the sky does not allow', () => {
+    expect(
+      withHijriDay([], '2026-12-31', { year: 1448, month: 7, day: 12 }),
+    ).toBeNull();
+    expect(
+      withHijriDay([], '2026-12-31', { year: 1448, month: 8, day: 22 }),
+    ).toBeNull();
+  });
+
+  it('leaves the other months as they were announced', () => {
+    const ramadan: HijriMonthStart = {
+      year: 1447,
+      month: 9,
+      start: '2026-02-19',
+      confirmed: true,
+    };
+    const next = withHijriDay([ramadan], '2026-12-31', {
+      year: 1448,
+      month: 7,
+      day: 21,
+    });
+    expect(next).toEqual([
+      ramadan,
+      { year: 1448, month: 7, start: '2026-12-11', confirmed: true },
+    ]);
+  });
+
   it('marks only days defined by the date itself', () => {
     const base = {
       year: 1448,
@@ -229,6 +327,72 @@ describe('CalendarService', () => {
     await expect(svc.range('2027-01-01', 100)).rejects.toBeInstanceOf(
       BadRequestException,
     );
+  });
+});
+
+describe('«اليوم هو …» from the admin', () => {
+  function build(stored: unknown) {
+    const saved: any[] = [];
+    const prisma: any = {
+      $queryRaw: jest.fn(() =>
+        stored instanceof Error
+          ? Promise.reject(stored)
+          : Promise.resolve(stored === null ? [] : [{ value: stored }]),
+      ),
+      $executeRaw: jest.fn((_: unknown, ...values: unknown[]) => {
+        stored = JSON.parse(values[1] as string);
+        saved.push(stored);
+        return Promise.resolve(1);
+      }),
+    };
+    const settings = new HubSettingsService(prisma);
+    const calendar = new CalendarService(settings);
+    jest.spyOn(calendar, 'today').mockReturnValue('2026-12-31');
+    return { calendar, settings, saved };
+  }
+  const said = { year: 1448, month: 7, day: 21 };
+
+  it('changes the date and nothing else in the settings', async () => {
+    const { calendar, saved } = build({
+      prayerAdjustMinutes: { isha: 2 },
+      latestStudentBuild: 25,
+      dhikrDailyGoal: 500,
+    });
+    const r = await calendar.setHijriDay('2026-12-31', said, 'admin');
+    expect(r.hijri).toMatchObject({ ...said, confirmed: true });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      hijriOverrides: [{ year: 1448, month: 7, start: '2026-12-11' }],
+      prayerAdjustMinutes: { isha: 2 },
+      latestStudentBuild: 25,
+      dhikrDailyGoal: 500,
+    });
+    // At once, on every phone that asks.
+    const days = (await calendar.range(undefined, 2)).days;
+    expect(days.map((d) => d.hijri?.day)).toEqual([21, 22]);
+  });
+
+  it('corrects the day the screen showed, past midnight', async () => {
+    const { calendar } = build(null);
+    const r = await calendar.setHijriDay('2026-12-30', said, 'admin');
+    expect(r.hijri).toMatchObject({ month: 7, day: 22 });
+    await expect(
+      calendar.setHijriDay('2026-12-29', said, 'admin'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('saves nothing when it is refused or cannot read', async () => {
+    const far = build(null);
+    await expect(
+      far.calendar.setHijriDay('2026-12-31', { ...said, day: 5 }, 'admin'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(far.saved).toHaveLength(0);
+
+    const down = build(new Error('no database'));
+    await expect(
+      down.calendar.setHijriDay('2026-12-31', said, 'admin'),
+    ).rejects.toThrow('no database');
+    expect(down.saved).toHaveLength(0);
   });
 });
 

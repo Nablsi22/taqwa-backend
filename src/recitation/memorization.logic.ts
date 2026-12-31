@@ -128,6 +128,7 @@ const fullPages = (surah: number) =>
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
 /** The selection's own figures, whatever he recited since. */
 export function selectionTotals(selection: PriorSelection | null | undefined) {
@@ -140,21 +141,16 @@ export function selectionTotals(selection: PriorSelection | null | undefined) {
   return { pages: round1(pages), completedSuras: suras };
 }
 
-/**
- * Surah by surah, then the totals. Without a selection the figures are
- * exactly what the recitations alone always gave.
- */
-export function heldQuran(
-  recitations: readonly HeldRow[],
-  selection?: PriorSelection | null,
-) {
-  type Heard = {
-    individualPages: number;
-    ayaUnion: Set<number>;
-    isComplete: boolean;
-    lastDate: Date | null;
-    lastRating: string | null;
-  };
+interface Heard {
+  individualPages: number;
+  ayaUnion: Set<number>;
+  isComplete: boolean;
+  lastDate: Date | null;
+  lastRating: string | null;
+}
+
+/** What the recitations alone say of each surah. */
+function hear(recitations: readonly HeldRow[]): Map<number, Heard> {
   const heard = new Map<number, Heard>();
 
   for (const rec of recitations) {
@@ -208,7 +204,18 @@ export function heldQuran(
       progress.lastRating = rec.rating;
     }
   }
+  return heard;
+}
 
+/**
+ * Surah by surah, then the totals. Without a selection the figures are
+ * exactly what the recitations alone always gave.
+ */
+export function heldQuran(
+  recitations: readonly HeldRow[],
+  selection?: PriorSelection | null,
+) {
+  const heard = hear(recitations);
   const prior = selectionAyat(selection);
 
   const suraProgress = SURA_METADATA.map((sura) => {
@@ -275,5 +282,73 @@ export function heldQuran(
     completedSuras: suraProgress.filter((s) => s.isComplete).length,
     totalSuras: SURAHS,
     suraProgress,
+  };
+}
+
+/**
+ * What was heard in the mosque, for the instructor's «محفوظات قديمة» screen:
+ * the surahs he recited well, how much of each juz they come to, and enough
+ * of each one (legacyPages, ayaPages, rest) for the phone to count, while he
+ * chooses, the very total heldQuran gives once it is saved.
+ */
+export function mosqueRecord(recitations: readonly HeldRow[]) {
+  const heard = hear(recitations);
+  const held = heldQuran(recitations);
+  const surahs = held.suraProgress
+    .filter((s) => s.percentage > 0 || s.isComplete)
+    .map((s) => {
+      const h = heard.get(s.surahNumber)!;
+      const legacyPages = Math.min(h.individualPages, s.totalSuraPages);
+      return {
+        surah: s.surahNumber,
+        percentage: s.isComplete ? 100 : s.percentage,
+        isComplete: s.isComplete,
+        lastDate: s.lastDate,
+        lastRating: s.lastRating,
+        legacyPages,
+        ayaPages: round4(
+          (h.ayaUnion.size / ayatIn(s.surahNumber)) * s.totalSuraPages,
+        ),
+      };
+    });
+
+  const rest: Record<number, Record<number, number>> = {};
+  const juz: number[] = [];
+  const bySurah = new Map(surahs.map((s) => [s.surah, s]));
+  for (let j = 1; j <= JUZ_STARTS.length; j++) {
+    let all = 0;
+    let got = 0;
+    for (const r of juzRanges(j)) {
+      const ayat = Array.from(
+        { length: r.to - r.from + 1 },
+        (_, i) => r.from + i,
+      );
+      const pages = pagesOf(r.surah, ayat);
+      all += pages;
+      const s = bySurah.get(r.surah);
+      if (!s) continue;
+      const union = heard.get(r.surah)!.ayaUnion;
+      const left = ayat.filter((a) => !union.has(a));
+      (rest[r.surah] ??= {})[j] = round4(pagesOf(r.surah, left));
+      // Pages recorded without their ayat are spread over the surah.
+      const share = s.isComplete
+        ? 1
+        : Math.max(
+            (ayat.length - left.length) / ayat.length,
+            s.legacyPages / (getSuraByNumber(r.surah)?.totalPages || Infinity),
+          );
+      got += pages * share;
+    }
+    // 100 is kept for a juz heard to its last aya.
+    juz.push(
+      got >= all - 1e-6 ? 100 : Math.min(99.9, round1((got / all) * 100)),
+    );
+  }
+
+  return {
+    pages: held.totalPagesMemorized,
+    completedSuras: held.completedSuras,
+    juz,
+    surahs: surahs.map((s) => ({ ...s, rest: rest[s.surah] })),
   };
 }

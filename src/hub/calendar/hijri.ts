@@ -8,6 +8,8 @@
  * Wednesday 18 Feb. The table below is only the starting point; an admin
  * override for a month (from «إعدادات التقويم») always wins.
  *
+ * The admin says «اليوم هو كذا» (withHijriDay) and the month's start follows.
+ *
  * Table: the first day of every month, 1440–1460 AH, Umm al-Qura calendar
  * (King Abdulaziz City for Science and Technology), generated from the
  * `hijri-converter` reference data and checked day by day for 2019–2038.
@@ -365,34 +367,145 @@ export function addDaysIso(iso: string, delta: number): string {
   return isoFromDayNumber(dayNumber(iso) + delta);
 }
 
+/** Months counted in one line, so neighbours differ by 1 across years. */
+const monthIndex = (m: { year: number; month: number }) =>
+  m.year * 12 + m.month - 1;
+
+/** The furthest a sighting may move a month from its computed start. */
+export const MAX_SHIFT_DAYS = 3;
+
+const shiftOf = (start: string, base: string) =>
+  Math.abs(dayNumber(start) - dayNumber(base));
+
 /**
- * Every month start known to the table, with overrides applied, sorted.
+ * Every month start known to the table, with overrides applied, in order.
  * An override must stay within 3 days of the computed start (anything else
  * is a typing mistake and is ignored).
+ *
+ * A Hijri month has 29 or 30 days. When a corrected start would make the
+ * month beside it longer or shorter than that, the neighbour that nobody
+ * corrected moves with it, only as far as it must.
  */
 export function monthStarts(
   overrides: readonly HijriMonthStart[] = [],
 ): HijriMonthStart[] {
-  const byKey = new Map<string, HijriMonthStart>();
+  const list: HijriMonthStart[] = [];
+  const at = new Map<number, number>();
   for (let y = TABLE_FIRST_YEAR; y <= TABLE_LAST_YEAR; y++) {
-    UMM_AL_QURA[y].forEach((start, i) =>
-      byKey.set(`${y}-${i + 1}`, { year: y, month: i + 1, start }),
-    );
+    UMM_AL_QURA[y].forEach((start, i) => {
+      at.set(monthIndex({ year: y, month: i + 1 }), list.length);
+      list.push({ year: y, month: i + 1, start });
+    });
   }
+  const said = new Set<number>();
   for (const o of overrides) {
-    const key = `${o.year}-${o.month}`;
-    const base = byKey.get(key);
-    if (!base) continue;
-    if (Math.abs(dayNumber(o.start) - dayNumber(base.start)) > 3) continue;
-    byKey.set(key, {
+    const i = at.get(monthIndex(o));
+    if (i === undefined || o.month < 1 || o.month > 12) continue;
+    const base = UMM_AL_QURA[o.year][o.month - 1];
+    if (shiftOf(o.start, base) > MAX_SHIFT_DAYS) continue;
+    said.add(i);
+    list[i] = {
       year: o.year,
       month: o.month,
       start: o.start,
       confirmed: !!o.confirmed,
+    };
+  }
+  // One pass forward, then one back: the second only narrows the first.
+  const settle = (i: number, from: number, to: number): boolean => {
+    const n = dayNumber(list[i].start);
+    const fit = Math.min(Math.max(n, from), to);
+    if (fit === n) return false;
+    list[i] = { ...list[i], start: isoFromDayNumber(fit) };
+    return true;
+  };
+  for (const i of [...said].sort((a, b) => a - b)) {
+    for (let j = i + 1; j < list.length && !said.has(j); j++) {
+      const before = dayNumber(list[j - 1].start);
+      if (!settle(j, before + 29, before + 30)) break;
+    }
+  }
+  for (const i of [...said].sort((a, b) => b - a)) {
+    for (let j = i - 1; j >= 0 && !said.has(j); j--) {
+      const after = dayNumber(list[j + 1].start);
+      if (!settle(j, after - 30, after - 29)) break;
+    }
+  }
+  return list;
+}
+
+export interface HijriDay {
+  year: number;
+  month: number;
+  /** 1–30. */
+  day: number;
+}
+
+/**
+ * The Hijri dates a civil day can carry: up to three days either side of
+ * Umm al-Qura, in order. Around the end of a month both «30» and «1» are
+ * there — which of them it is, is what the sighting decides.
+ */
+export function hijriChoices(iso: string): HijriDay[] {
+  const t = dayNumber(iso);
+  const all = monthStarts();
+  const out: HijriDay[] = [];
+  all.forEach((m, i) => {
+    const base = dayNumber(m.start);
+    for (let day = 1; day <= 30; day++) {
+      if (Math.abs(t - (day - 1) - base) > MAX_SHIFT_DAYS) continue;
+      // «30» also says that the next month begins the day after.
+      const next = all[i + 1];
+      if (
+        day === 30 &&
+        next &&
+        Math.abs(t + 1 - dayNumber(next.start)) > MAX_SHIFT_DAYS
+      )
+        continue;
+      out.push({ year: m.year, month: m.month, day });
+    }
+  });
+  return out;
+}
+
+/**
+ * «اليوم هو 21 رجب» — the overrides after an admin says what a civil day is.
+ * What he says wins: an older correction that cannot stand beside it (a month
+ * of 28 or 31 days) is dropped. Null when the date is not one of
+ * [hijriChoices].
+ */
+export function withHijriDay(
+  overrides: readonly HijriMonthStart[],
+  iso: string,
+  said: HijriDay,
+): HijriMonthStart[] | null {
+  const possible = hijriChoices(iso).some(
+    (c) => c.year === said.year && c.month === said.month && c.day === said.day,
+  );
+  if (!possible) return null;
+
+  const { year, month } = said;
+  const anchors: HijriMonthStart[] = [
+    { year, month, start: addDaysIso(iso, 1 - said.day), confirmed: true },
+  ];
+  if (said.day === 30) {
+    anchors.push({
+      year: month === 12 ? year + 1 : year,
+      month: month === 12 ? 1 : month + 1,
+      start: addDaysIso(iso, 1),
+      confirmed: true,
     });
   }
-  return [...byKey.values()].sort(
-    (a, b) => dayNumber(a.start) - dayNumber(b.start),
+  const stands = (o: HijriMonthStart) =>
+    anchors.every((a) => {
+      const months = Math.abs(monthIndex(o) - monthIndex(a));
+      const days =
+        (dayNumber(o.start) - dayNumber(a.start)) *
+        Math.sign(monthIndex(o) - monthIndex(a));
+      return months > 0 && days >= 29 * months && days <= 30 * months;
+    });
+  return [...overrides.filter(stands), ...anchors].sort(
+    (a, b) => monthIndex(a) - monthIndex(b),
   );
 }
 

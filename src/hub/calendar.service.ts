@@ -14,12 +14,16 @@ import {
   HijriDate,
   HijriMonthStart,
   addDaysIso,
+  HIJRI_MONTHS_AR,
+  HijriDay,
   computedStartOfMonth,
+  hijriChoices,
   isSacredMonth,
   monthStarts,
   occasionsOf,
   startOfMonth,
   toHijri,
+  withHijriDay,
 } from './calendar/hijri';
 
 const WEEKDAYS_AR = [
@@ -160,6 +164,42 @@ export class CalendarService {
       eidStart: eid?.start ?? null,
       eidConfirmed: !!eid?.confirmed,
     };
+  }
+
+  /** «التاريخ الهجري» for the admin: today, and the dates it could be. */
+  async hijriToday() {
+    const s = await this.settings.get();
+    const today = this.today();
+    return {
+      today,
+      hijri: toHijri(today, monthStarts(s.hijriOverrides)),
+      hijriUmmAlQura: toHijri(today, monthStarts()),
+      choices: hijriChoices(today).map((c) => ({
+        ...c,
+        monthName: HIJRI_MONTHS_AR[c.month - 1],
+      })),
+    };
+  }
+
+  /**
+   * The admin says what a day is. [date] is the day he was looking at: a
+   * screen opened before midnight still corrects the day it showed.
+   */
+  async setHijriDay(date: string, said: HijriDay, userId: string) {
+    const today = this.today();
+    if (date !== today && addDaysIso(date, 1) !== today) {
+      throw new BadRequestException('تغيّر اليوم، أعد فتح الصفحة');
+    }
+    await this.settings.patch((now) => {
+      const hijriOverrides = withHijriDay(now.hijriOverrides, date, said);
+      if (!hijriOverrides) {
+        throw new BadRequestException(
+          'هذا التاريخ بعيد عن الحساب الفلكي أكثر من ثلاثة أيام',
+        );
+      }
+      return { hijriOverrides };
+    }, userId);
+    return this.hijriToday();
   }
 
   /** For the admin's settings screen: what today looks like, and why. */

@@ -1,7 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PriorMemorizationDto } from './dto/prior-memorization.dto';
-import { PriorSelection, selectionTotals } from './memorization.logic';
+import {
+  PriorSelection,
+  heldQuran,
+  mosqueRecord,
+  selectionTotals,
+} from './memorization.logic';
 
 interface Row {
   student_id: string;
@@ -48,22 +53,39 @@ export class PriorMemorizationService {
     return out;
   }
 
-  /** For the instructor's screen: the selection, its size, who saved it. */
+  /**
+   * For the instructor's screen: the selection, its size and who saved it,
+   * and beside it [mosque], what he recited here in every course, this one
+   * included. [total] is the two together, as his own page counts them.
+   */
   async view(studentId: string) {
     await this.requireStudent(studentId);
-    const rows = await this.prisma.$queryRaw<Row[]>`
-      SELECT "student_id", "juz", "surahs", "updated_at", "updated_by"
-      FROM "prior_memorization" WHERE "student_id" = ${studentId}`;
+    const [rows, recitations] = await Promise.all([
+      this.prisma.$queryRaw<Row[]>`
+        SELECT "student_id", "juz", "surahs", "updated_at", "updated_by"
+        FROM "prior_memorization" WHERE "student_id" = ${studentId}`,
+      // The same rows, in the same order, as getStudentProgress.
+      this.prisma.recitation.findMany({
+        where: { studentId },
+        orderBy: { date: 'asc' },
+      }),
+    ]);
     const row = rows[0];
     const selection = row
       ? { juz: sorted(row.juz), surahs: sorted(row.surahs) }
       : EMPTY;
+    const held = heldQuran(recitations, selection);
     return {
       studentId,
       ...selection,
       ...selectionTotals(selection),
       updatedAt: row?.updated_at ?? null,
       updatedByName: await this.nameOf(row?.updated_by ?? null),
+      mosque: mosqueRecord(recitations),
+      total: {
+        pages: held.totalPagesMemorized,
+        completedSuras: held.completedSuras,
+      },
     };
   }
 

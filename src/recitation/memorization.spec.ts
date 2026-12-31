@@ -17,6 +17,7 @@ import {
   HeldRow,
   heldQuran,
   juzRanges,
+  mosqueRecord,
   pagesOf,
   selectionAyat,
   selectionTotals,
@@ -238,6 +239,90 @@ describe('heldQuran with old memorization', () => {
   });
 });
 
+describe('mosqueRecord', () => {
+  // The phone's own count while the instructor chooses (mushaf_parts.dart):
+  // the surah's figures from the server, and whole parts of it chosen.
+  const all = Array.from({ length: 30 }, (_, i) => i + 1);
+  function onThePhone(rows: HeldRow[], juz: number[], surahs: number[]) {
+    const heard = new Map(mosqueRecord(rows).surahs.map((s) => [s.surah, s]));
+    const parts = all.flatMap((j) => juzRanges(j).map((r) => ({ j, ...r })));
+    let pages = 0;
+    for (let s = 1; s <= 114; s++) {
+      const h = heard.get(s);
+      let chosen = 0;
+      let whole = 0;
+      for (const p of parts.filter((x) => x.surah === s)) {
+        const ayat = Array.from(
+          { length: p.to - p.from + 1 },
+          (_, i) => p.from + i,
+        );
+        const full = pagesOf(s, ayat);
+        whole += full;
+        if (juz.includes(p.j) || surahs.includes(s))
+          chosen += h ? h.rest[p.j] : full;
+      }
+      const cap = Math.max(
+        whole,
+        SURA_METADATA.find((m) => m.number === s)!.totalPages,
+      );
+      pages += Math.max(
+        h?.legacyPages ?? 0,
+        chosen > 0
+          ? Math.min(cap, (h?.ayaPages ?? 0) + chosen)
+          : (h?.ayaPages ?? 0),
+      );
+    }
+    return Math.min(604, pages);
+  }
+
+  it('is what he recited, without the old', () => {
+    const r = mosqueRecord([
+      range(78, 1, 40),
+      range(18, 1, 37),
+      range(2, 1, 9, 'REPEAT'),
+    ]);
+    expect(r.surahs.map((s) => s.surah)).toEqual([18, 78]);
+    expect(r.surahs[1]).toMatchObject({ percentage: 100, isComplete: true });
+    expect(r.completedSuras).toBe(1);
+    expect(r.juz).toHaveLength(30);
+    expect(r.juz[29]).toBeGreaterThan(4);
+    expect(r.juz[14]).toBeGreaterThan(10);
+    expect(r.juz[0]).toBe(0);
+  });
+
+  it('fills a juz only when all of it was heard', () => {
+    const amma = Array.from({ length: 37 }, (_, i) =>
+      legacy([78 + i], 1, true),
+    );
+    expect(mosqueRecord(amma).juz[29]).toBe(100);
+    expect(mosqueRecord(amma.slice(1)).juz[29]).toBeLessThan(100);
+    expect(mosqueRecord([]).surahs).toEqual([]);
+  });
+
+  it('lets the phone count the total the server will save', () => {
+    let seed = 5;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const int = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
+    for (let run = 0; run < 80; run++) {
+      const rows: HeldRow[] = [];
+      for (let k = int(0, 30); k > 0; k--) {
+        const s = int(1, 114);
+        const n = getSurahMeta(s)!.numAyas;
+        const from = int(1, n);
+        const kind = rnd();
+        if (kind < 0.7) rows.push(range(s, from, int(from, n), 'GOOD'));
+        else rows.push(legacy([s], int(1, 5), rnd() < 0.3));
+      }
+      const juz = all.filter(() => rnd() < 0.2);
+      const surahs = Array.from({ length: 114 }, (_, i) => i + 1).filter(
+        () => rnd() < 0.05,
+      );
+      const saved = heldQuran(rows, { juz, surahs }).totalPagesMemorized;
+      expect(Math.abs(onThePhone(rows, juz, surahs) - saved)).toBeLessThan(0.4);
+    }
+  });
+});
+
 describe('the request', () => {
   const errors = (juz: unknown, surahs: unknown) =>
     validateSync(plainToInstance(PriorMemorizationDto, { juz, surahs })).length;
@@ -268,6 +353,7 @@ describe('PriorMemorizationService', () => {
     const prisma: any = {
       student: { findUnique: jest.fn().mockResolvedValue(student) },
       instructor: { findFirst: jest.fn().mockResolvedValue(null) },
+      recitation: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: tag([]),
       $executeRaw: tag(1),
     };

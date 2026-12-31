@@ -34,6 +34,29 @@ export class CalendarQueryDto {
   days?: number;
 }
 
+/** PUT /hub/hijri-date — «اليوم هو 21 رجب 1448». */
+export class HijriDateDto {
+  /** The civil day it is said of. */
+  @IsString()
+  @Matches(ISO_DAY, { message: 'التاريخ يجب أن يكون بصيغة YYYY-MM-DD' })
+  date: string;
+
+  @IsInt()
+  @Min(1440)
+  @Max(1460)
+  year: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  month: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  day: number;
+}
+
 /** POST /hub/salam — one of the fixed greetings, never free text. */
 export class SalamDto {
   @IsUUID('all', { message: 'الطالب غير صالح' })

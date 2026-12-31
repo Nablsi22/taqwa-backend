@@ -22,6 +22,7 @@ import {
   CalendarQueryDto,
   ChallengeDto,
   DhikrDto,
+  HijriDateDto,
   HubSettingsDto,
   OccasionImageDto,
   OccasionsDto,
@@ -154,6 +155,20 @@ export class HubController {
   @Roles('ADMIN', 'INSTRUCTOR', 'STUDENT')
   fajrToday(@Request() req: Req) {
     return this.hub.fajrToday(viewerOf(req));
+  }
+
+  // GET /api/v1/hub/hijri-date — admin: today's Hijri date and what it could be.
+  @Get('hijri-date')
+  @Roles('ADMIN')
+  hijriDate() {
+    return this.calendar.hijriToday();
+  }
+
+  // PUT /api/v1/hub/hijri-date  { date, year, month, day }
+  @Put('hijri-date')
+  @Roles('ADMIN')
+  setHijriDate(@Request() req: Req, @Body() dto: HijriDateDto) {
+    return this.calendar.setHijriDay(dto.date, dto, req.user.id);
   }
 
   // GET /api/v1/hub/settings — admin: calendar corrections and more.
