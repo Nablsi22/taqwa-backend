@@ -18,9 +18,10 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { StudentPreviewGuard } from '../hub/student-preview.guard';
 
 @Controller('api/v1/announcements')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, StudentPreviewGuard)
 export class AnnouncementController {
   constructor(private readonly service: AnnouncementService) {}
 

@@ -71,11 +71,17 @@ function buildService(opts: { activeTermId?: number | null } = {}) {
     }),
   };
 
+  const priorMemorization: any = {
+    selection: jest.fn().mockResolvedValue({ juz: [], surahs: [] }),
+    selections: jest.fn().mockResolvedValue(new Map()),
+  };
+
   const service = new RecitationService(
     prisma,
     pointRulesService,
     pointsService,
     termsService,
+    priorMemorization,
   );
 
   return { service, prisma, created, pointsRows, termsService };

@@ -12,6 +12,7 @@ import {
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
+import { StudentPreviewGuard } from '../student-preview.guard';
 import { ContestService, ContestViewer } from './contest.service';
 import { ContestSettingsDto, StageResultDto } from './contest.dto';
 
@@ -24,7 +25,7 @@ const viewerOf = (req: Req): ContestViewer => ({
 
 /** «المسابقة القرآنية الكبرى» — see contest.rules.ts for the rules. */
 @Controller('api/v1/hub/contest')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, StudentPreviewGuard, RolesGuard)
 export class ContestController {
   constructor(private readonly contest: ContestService) {}
 

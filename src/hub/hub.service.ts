@@ -23,6 +23,8 @@ import { QuizResultDto, SalamDto } from './hub.dto';
 export interface Viewer {
   userId: string;
   role: string;
+  /** An instructor looking at this student's page (StudentPreviewGuard). */
+  preview?: boolean;
 }
 
 /** The signed-in student. */
@@ -94,7 +96,8 @@ export class HubService {
 
   async home(viewer: Viewer) {
     const me = await this.maybeMe(viewer);
-    if (me) this.presence.touch(me.studentId);
+    // An instructor looking at his page does not put him «في التطبيق الآن».
+    if (me && !viewer.preview) this.presence.touch(me.studentId);
     const day = this.today();
     const [
       s,
@@ -164,7 +167,7 @@ export class HubService {
 
   async people(viewer: Viewer) {
     const me = await this.maybeMe(viewer);
-    if (me) this.presence.touch(me.studentId);
+    if (me && !viewer.preview) this.presence.touch(me.studentId);
 
     const ids = this.othersOnline(me).slice(0, 300);
     const online = ids.length

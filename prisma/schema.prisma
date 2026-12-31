@@ -522,3 +522,17 @@ model HubPhoto {
   @@index([expiresAt])
   @@map("hub_photos")
 }
+
+/// «محفوظات قديمة»: whole ajza' and surahs a student had memorized before the
+/// mosque began recording him (src/recitation/prior-memorization.service.ts).
+/// Counts in how much he holds; earns no points.
+model PriorMemorization {
+  studentId String   @id @map("student_id")
+  juz       Int[]    @default([])
+  surahs    Int[]    @default([])
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  @@map("prior_memorization")
+}

@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Delete,
+  Put,
   Body,
   Param,
   Query,
@@ -18,6 +19,8 @@ import {
   BulkMaqraaDto,
 } from './dto/create-recitation.dto';
 import { CreateHadithRecitationDto } from './dto/create-hadith-recitation.dto';
+import { PriorMemorizationDto } from './dto/prior-memorization.dto';
+import { PriorMemorizationService } from './prior-memorization.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -44,7 +47,10 @@ function parseTermId(raw?: string): number | undefined {
 @Controller('api/v1/recitations')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class RecitationController {
-  constructor(private readonly recitationService: RecitationService) {}
+  constructor(
+    private readonly recitationService: RecitationService,
+    private readonly priorMemorization: PriorMemorizationService,
+  ) {}
 
   // POST /recitations — single recitation (legacy, still supported)
   @Post()
@@ -133,6 +139,26 @@ export class RecitationController {
   @UseGuards(OwnStudentGuard)
   async getStudentProgress(@Param('id') studentId: string) {
     return this.recitationService.getStudentProgress(studentId);
+  }
+
+  // «محفوظات قديمة» — what he had memorized before the mosque recorded him.
+  // Fills his pages and his green surahs; earns no points.
+  // GET /recitations/student/:id/prior
+  @Get('student/:id/prior')
+  @Roles('INSTRUCTOR', 'ADMIN', 'SUPERVISOR')
+  async getPrior(@Param('id') studentId: string) {
+    return this.priorMemorization.view(studentId);
+  }
+
+  // PUT /recitations/student/:id/prior  { juz: [..], surahs: [..] }
+  @Put('student/:id/prior')
+  @Roles('INSTRUCTOR', 'ADMIN')
+  async savePrior(
+    @Param('id') studentId: string,
+    @Body() dto: PriorMemorizationDto,
+    @Req() req: any,
+  ) {
+    return this.priorMemorization.save(studentId, dto, req.user.id);
   }
 
   @Get('student/:id/history')

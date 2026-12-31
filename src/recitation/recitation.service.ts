@@ -30,6 +30,8 @@ import {
   getVerseCount,
 } from '../quran-metadata/quran-ayat-pages.util';
 import { TermsService } from '../terms/terms.service';
+import { heldQuran, selectionTotals } from './memorization.logic';
+import { PriorMemorizationService } from './prior-memorization.service';
 
 // ╔═══════════════════════════════════════════════════════════════════╗
 // WHY THERE IS NO "WHOLE SURA" OPTION ANY MORE
@@ -99,6 +101,7 @@ export class RecitationService {
     private pointRulesService: PointRulesService,
     private pointsService: PointsService,
     private termsService: TermsService,
+    private priorMemorization: PriorMemorizationService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════════
@@ -814,128 +817,19 @@ export class RecitationService {
   // ─────────────────────────────────────────────────────────────────
 
   async getStudentProgress(studentId: string) {
-    const recitations = await this.prisma.recitation.findMany({
-      where: { studentId },
-      orderBy: { date: 'asc' },
-    });
-
-    type SuraProgress = {
-      individualPages: number;
-      ayaUnion: Set<number>;
-      isComplete: boolean;
-      lastDate: Date | null;
-      lastRating: string | null;
-    };
-
-    const suraProgressMap = new Map<number, SuraProgress>();
-
-    for (const rec of recitations) {
-      const surahNums = this.surahNumsOf(rec);
-      const isMulti = surahNums.length > 1;
-      const isAyaRange =
-        rec.startAya != null &&
-        rec.endAya != null &&
-        rec.startSurah != null &&
-        rec.endSurah != null &&
-        rec.startSurah === rec.endSurah;
-
-      for (const surahNum of surahNums) {
-        if (!suraProgressMap.has(surahNum)) {
-          suraProgressMap.set(surahNum, {
-            individualPages: 0,
-            ayaUnion: new Set(),
-            isComplete: false,
-            lastDate: null,
-            lastRating: null,
-          });
-        }
-
-        const progress = suraProgressMap.get(surahNum)!;
-        const sura = getSuraByNumber(surahNum);
-
-        if (rec.rating === 'VERY_GOOD' || rec.rating === 'GOOD') {
-          if (isAyaRange && rec.startSurah === surahNum) {
-            for (let a = rec.startAya!; a <= rec.endAya!; a++) {
-              progress.ayaUnion.add(a);
-            }
-            const meta = getSurahMeta(surahNum);
-            if (meta && progress.ayaUnion.size >= meta.numAyas) {
-              progress.isComplete = true;
-            }
-          } else if (isMulti) {
-            progress.individualPages += sura?.totalPages ?? 0;
-            progress.isComplete = true;
-          } else {
-            progress.individualPages += rec.pagesRecited;
-            if (
-              rec.isCompleteSura ||
-              progress.individualPages >= (sura?.totalPages ?? Infinity)
-            ) {
-              progress.isComplete = true;
-            }
-          }
-        }
-
-        progress.lastDate = rec.date;
-        progress.lastRating = rec.rating;
-      }
-    }
-
-    const suraProgress = SURA_METADATA.map((sura) => {
-      const progress = suraProgressMap.get(sura.number);
-      const meta = getSurahMeta(sura.number);
-      const numAyas = meta?.numAyas ?? 0;
-
-      const legacyPages = Math.min(
-        progress?.individualPages || 0,
-        sura.totalPages,
-      );
-      const legacyPct =
-        sura.totalPages > 0 ? (legacyPages / sura.totalPages) * 100 : 0;
-
-      const ayaCount = progress?.ayaUnion.size || 0;
-      const ayaPct = numAyas > 0 ? (ayaCount / numAyas) * 100 : 0;
-      const ayaPages = (ayaPct / 100) * sura.totalPages;
-
-      const rawPct = Math.max(legacyPct, ayaPct);
-      const percentage =
-        Math.min(100, Math.round(rawPct * 10) / 10);
-      const cappedPages = Math.max(legacyPages, ayaPages);
-      const isComplete =
-        progress?.isComplete ||
-        legacyPages >= sura.totalPages ||
-        (numAyas > 0 && ayaCount >= numAyas);
-
-      return {
-        surahNumber: sura.number,
-        suraName: sura.nameAr,
-        totalSuraPages: sura.totalPages,
-        individualPagesMemorized: Math.round(cappedPages * 100) / 100,
-        totalPagesProgress: Math.round(cappedPages * 100) / 100,
-        percentage,
-        isComplete,
-        juz: sura.juzStart,
-        lastDate: progress?.lastDate || null,
-        lastRating: progress?.lastRating || null,
-      };
-    });
-
-    const totalPagesMemorized = suraProgress.reduce(
-      (sum, s) => sum + s.individualPagesMemorized,
-      0,
-    );
-    const completedSuras = suraProgress.filter((s) => s.isComplete).length;
-    const cappedTotal = Math.min(totalPagesMemorized, TOTAL_QURAN_PAGES);
-
+    const [recitations, prior] = await Promise.all([
+      this.prisma.recitation.findMany({
+        where: { studentId },
+        orderBy: { date: 'asc' },
+      }),
+      this.priorMemorization.selection(studentId),
+    ]);
+    const hasPrior = prior.juz.length > 0 || prior.surahs.length > 0;
     return {
       studentId,
-      totalPagesMemorized: Math.round(cappedTotal * 100) / 100,
-      totalQuranPages: TOTAL_QURAN_PAGES,
-      overallPercentage:
-        Math.round((cappedTotal / TOTAL_QURAN_PAGES) * 100 * 10) / 10,
-      completedSuras,
-      totalSuras: 114,
-      suraProgress,
+      ...heldQuran(recitations, prior),
+      // «محفوظات قديمة» — older clients ignore it.
+      prior: hasPrior ? { ...prior, ...selectionTotals(prior) } : null,
     };
   }
 
@@ -1176,6 +1070,10 @@ export class RecitationService {
       resolvedTermId,
     );
 
+    const priorMap = await this.priorMemorization.selections(
+      students.map((s) => s.id),
+    );
+
     const overview = [];
 
     for (const student of students) {
@@ -1194,6 +1092,12 @@ export class RecitationService {
           surahNumbers: true,
           pagesRecited: true,
           isCompleteSura: true,
+          rating: true,
+          date: true,
+          startSurah: true,
+          startAya: true,
+          endSurah: true,
+          endAya: true,
         },
       });
 
@@ -1218,6 +1122,14 @@ export class RecitationService {
         const sura = getSuraByNumber(surahNumber);
         const cap = sura ? sura.totalPages : pages;
         totalPages += Math.min(pages, cap);
+      }
+
+      // «محفوظات قديمة» count on his card exactly as on his own page.
+      const prior = priorMap.get(student.id);
+      if (prior) {
+        totalPages = Math.round(
+          heldQuran(recitations, prior).totalPagesMemorized,
+        );
       }
 
       const lastNums = lastRecitation ? this.surahNumsOf(lastRecitation) : [];

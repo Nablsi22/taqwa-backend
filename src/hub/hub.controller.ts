@@ -14,6 +14,7 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { StudentPreviewGuard } from './student-preview.guard';
 import { CalendarService } from './calendar.service';
 import { HubService, Viewer } from './hub.service';
 import { OccasionsService } from './occasions.service';
@@ -28,11 +29,12 @@ import {
   SalamDto,
 } from './hub.dto';
 
-type Req = { user: { id: string; role: string } };
+type Req = { user: { id: string; role: string }; previewedBy?: string };
 
 const viewerOf = (req: Req): Viewer => ({
   userId: req.user.id,
   role: req.user.role,
+  preview: req.previewedBy !== undefined,
 });
 
 /**
@@ -40,7 +42,7 @@ const viewerOf = (req: Req): Viewer => ({
  * Nothing here earns or deducts points.
  */
 @Controller('api/v1/hub')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, StudentPreviewGuard, RolesGuard)
 export class HubController {
   constructor(
     private readonly hub: HubService,
