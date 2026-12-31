@@ -7,10 +7,12 @@
 //    `firebase_messaging`), so FlutterFire never injects its own inline
 //    loader script, which the page's Content-Security-Policy would refuse.
 //    `window.taqwaFirebaseReady` lets the Dart side wait for it (bounded).
-// 2. Starts Flutter at the same time, and removes the HTML splash on the
-//    app's first frame.
+// 2. On the iPhone and iPad, gives the app the whole screen and keeps it
+//    there (see "The iPhone's screen" below).
+// 3. Starts Flutter, and removes the HTML splash on the app's first frame.
 //
-// Ref: https://docs.flutter.dev/platform-integration/web/initialization
+// Refs: https://docs.flutter.dev/platform-integration/web/initialization
+//       https://github.com/flutter/flutter/issues/84833  (safe areas on iOS)
 // =============================================================================
 
 (()=>{var C={blink:!0,gecko:!1,webkit:!1,unknown:!1},A=()=>navigator.vendor==="Google Inc."||navigator.userAgent.includes("Edg/")?"blink":navigator.vendor==="Apple Computer, Inc."?"webkit":navigator.vendor===""&&navigator.userAgent.includes("Firefox")?"gecko":"unknown",T=A(),x=()=>typeof ImageDecoder>"u"?!1:T==="blink",R=()=>typeof Intl.v8BreakIterator<"u"&&typeof Intl.Segmenter<"u",j=()=>typeof window.TextCluster<"u",B=()=>{let n=[0,97,115,109,1,0,0,0,1,5,1,95,1,120,0];return WebAssembly.validate(new Uint8Array(n))},K=()=>{let n=document.createElement("canvas");return n.width=1,n.height=1,n.getContext("webgl2")!=null?2:n.getContext("webgl")!=null?1:-1},$=()=>window.chrome&&chrome.runtime&&chrome.runtime.id,f={browserEngine:T,hasImageCodecs:x(),hasChromiumBreakIterators:R(),hasTextCluster:j(),supportsWasmGC:B(),crossOriginIsolated:window.crossOriginIsolated,webGLVersion:K(),isChromeExtension:$()};function m(...n){return new URL(W(...n),document.baseURI).toString()}function W(...n){return n.filter(e=>!!e).map((e,s)=>s===0?L(e):F(L(e))).filter(e=>e.length).join("/")}function F(n){let e=0;for(;e<n.length&&n.charAt(e)==="/";)e++;return n.substring(e)}function L(n){let e=n.length;for(;e>0&&n.charAt(e-1)==="/";)e--;return n.substring(0,e)}function _(n,e){return n.canvasKitBaseUrl?n.canvasKitBaseUrl:e.engineRevision&&!e.useLocalCanvasKit?W("https://www.gstatic.com/flutter-canvaskit",e.engineRevision):"canvaskit"}var g=class{constructor(){this._scriptLoaded=!1}setTrustedTypesPolicy(e){this._ttPolicy=e}async loadEntrypoint(e){let{entrypointUrl:s=m("main.dart.js"),onEntrypointLoaded:t,nonce:r}=e||{};return this._loadJSEntrypoint(s,t,r)}async load(e,s,t,r,i){i??=a=>{a.initializeEngine(t).then(l=>l.runApp())};let{entrypointBaseUrl:o}=t,{entryPointBaseUrl:c}=t;if(!o&&c&&(console.warn("[deprecated] `entryPointBaseUrl` is deprecated and will be removed in a future release. Use `entrypointBaseUrl` instead."),o=c),e.compileTarget==="dart2wasm")return this._loadWasmEntrypoint(e,s,o,i);{let a=e.mainJsPath??"main.dart.js",l=m(o,a);return this._loadJSEntrypoint(l,i,r)}}didCreateEngineInitializer(e){typeof this._didCreateEngineInitializerResolve=="function"&&(this._didCreateEngineInitializerResolve(e),this._didCreateEngineInitializerResolve=null,delete _flutter.loader.didCreateEngineInitializer),typeof this._onEntrypointLoaded=="function"&&this._onEntrypointLoaded(e)}_loadJSEntrypoint(e,s,t){let r=typeof s=="function";if(!this._scriptLoaded){this._scriptLoaded=!0;let i=this._createScriptTag(e,t);if(r)console.debug("Injecting <script> tag. Using callback."),this._onEntrypointLoaded=s,document.head.append(i);else return new Promise((o,c)=>{console.debug("Injecting <script> tag. Using Promises. Use the callback approach instead!"),this._didCreateEngineInitializerResolve=o,i.addEventListener("error",c),document.head.append(i)})}}async _loadWasmEntrypoint(e,s,t,r){if(!this._scriptLoaded){this._scriptLoaded=!0,this._onEntrypointLoaded=r;let{mainWasmPath:i,jsSupportRuntimePath:o}=e,c=m(t,i),a=m(t,o);this._ttPolicy!=null&&(a=this._ttPolicy.createScriptURL(a));let p=(await import(a)).compileStreaming(fetch(c)),d;e.renderer==="skwasm"?d=(async()=>{let u=await s.skwasm;return window._flutter_skwasmInstance=u,{skwasm:u.wasmExports,skwasmWrapper:u,ffi:{memory:u.wasmMemory}}})():d=Promise.resolve({}),await(await(await p).instantiate(await d)).invokeMain()}}_createScriptTag(e,s){let t=document.createElement("script");t.type="application/javascript",s&&(t.nonce=s);let r=e;return this._ttPolicy!=null&&(r=this._ttPolicy.createScriptURL(e)),t.src=r,t}};async function E(n,e,s){if(e<0)return n;let t,r=new Promise((i,o)=>{t=setTimeout(()=>{o(new Error(`${s} took more than ${e}ms to resolve. Moving on.`,{cause:E}))},e)});return Promise.race([n,r]).finally(()=>{clearTimeout(t)})}var v=class{setTrustedTypesPolicy(e){this._ttPolicy=e}loadServiceWorker(e){if(!e||!("serviceWorker"in navigator))return Promise.resolve();let s=()=>{console.warn(`Loading the service worker using Flutter bootstrap is deprecated and will stop working in a future release.
@@ -92,9 +94,147 @@ _flutter.buildConfig = {"engineRevision":"5f77625673248ee5846fbcaf5d3e1a3878386f
 
   window.taqwaFirebaseReady = loadFirebase();
 
+  // ── The colour above the page ──────────────────────────────────────────
+  //
+  // The strip behind the clock takes the colour of the page's own top edge.
+  // The app names that colour through its status-bar style (PageTop in
+  // lib/core/web/web_screen.dart), which Flutter writes to #flutterweb-theme.
+  // Browsers read the FIRST theme-color on the page, ours in index.html, so
+  // it is copied there. A page that names none gets the mosque's blue.
+  var DEFAULT_TOP = '#1B4F72';
+  // MaterialApp's own colour on the web: "not a page's colour, ignore".
+  var NOT_A_PAGE = '#010203';
+
+  function paintTop() {
+    var said = document.getElementById('flutterweb-theme');
+    var color = said ? said.content.trim() : '';
+    if (color.toLowerCase() === NOT_A_PAGE) return;
+    if (!/^#[0-9a-f]{6}$/i.test(color)) color = DEFAULT_TOP;
+    var ours = document.querySelector('meta[name="theme-color"]:not(#flutterweb-theme)');
+    if (ours && ours.content !== color) ours.content = color;
+    if (!document.getElementById('taqwa-splash')) {
+      document.documentElement.style.backgroundColor = color;
+      document.body.style.backgroundColor = color;
+    }
+  }
+
+  // ── The iPhone's screen ────────────────────────────────────────────────
+
+  var isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    // iPadOS calls itself a Mac; only the iPad has touch.
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+  // 1. Flutter replaces the page's viewport tag with one that has no
+  //    viewport-fit=cover, and iOS then stops the page short of the bottom
+  //    edge. Put it back at once, before the page is laid out again.
+  function coverScreen() {
+    var tag = document.querySelector('meta[name="viewport"]');
+    if (tag && tag.content.indexOf('viewport-fit') < 0) {
+      tag.content += ', viewport-fit=cover';
+    }
+  }
+
+  new MutationObserver(function () {
+    if (isApple) coverScreen();
+    paintTop();
+  }).observe(document.head, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['content'],
+  });
+
+  // 2. The space under the page's last button, for the app to keep clear
+  //    (WebBridge.safeBottom): Flutter does not read it itself.
+  var probe = document.createElement('div');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;' +
+    'pointer-events:none;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)';
+  document.documentElement.appendChild(probe);
+  window.taqwaSafeArea = function (edge) {
+    var css = getComputedStyle(probe);
+    return parseFloat(edge === 'top' ? css.paddingTop : css.paddingBottom) || 0;
+  };
+
+  if (isApple) keepWholeScreen();
+
+  function keepWholeScreen() {
+    // 3. An iPhone draws at three pixels to the point, and this app redraws
+    //    the whole screen for each frame. Two are as sharp to the eye here,
+    //    and less than half the work.
+    try {
+      var own = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+      var real = own && own.get ? own.get.bind(window) : null;
+      if (real && real() > 2) {
+        Object.defineProperty(window, 'devicePixelRatio', {
+          configurable: true,
+          get: function () { return Math.min(real(), 2); },
+        });
+      }
+    } catch (_) { /* As sharp as the phone likes, then. */ }
+
+    // 4. After the keyboard, a call or a long stay in the background, iOS
+    //    can leave the page pushed up (its top cut off) or shorter than the
+    //    screen (a band under it) until it is measured again.
+    var tallest = {};
+    var timers = [];
+    var measuring = false;
+
+    function writing() {
+      var el = document.activeElement;
+      return !!el && /^(INPUT|TEXTAREA)$/.test(el.tagName);
+    }
+
+    function settle() {
+      if (writing()) return;
+      var view = window.visualViewport;
+      if (view && view.scale > 1.01) return; // he is zooming in
+      var root = document.documentElement;
+      if (window.scrollY || root.scrollTop || document.body.scrollTop ||
+          (view && view.offsetTop > 0)) {
+        root.scrollTop = 0;
+        document.body.scrollTop = 0;
+        window.scrollTo(0, 0);
+      }
+      var w = window.innerWidth;
+      var h = window.innerHeight;
+      if (!(tallest[w] >= h)) tallest[w] = h;
+      var app = document.querySelector('flutter-view');
+      if (app && navigator.standalone && h < tallest[w] - 4) {
+        app.style.display = 'none';
+        void app.offsetHeight;
+        app.style.display = '';
+      }
+      // Flutter measures the page only when it hears this.
+      measuring = true;
+      if (view) view.dispatchEvent(new Event('resize'));
+      measuring = false;
+      window.dispatchEvent(new Event('taqwa-screen'));
+    }
+
+    function settleSoon() {
+      timers.forEach(clearTimeout);
+      // iOS finishes its own animations at its own pace.
+      timers = [60, 220, 500, 1000].map(function (ms) { return setTimeout(settle, ms); });
+    }
+
+    document.addEventListener('focusout', settleSoon);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') settleSoon();
+    });
+    window.addEventListener('pageshow', settleSoon);
+    window.addEventListener('orientationchange', settleSoon);
+    window.addEventListener('scroll', settleSoon, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', function () {
+        if (!measuring) settleSoon();
+      });
+      window.visualViewport.addEventListener('scroll', settleSoon);
+    }
+    window.addEventListener('flutter-first-frame', settleSoon, { once: true });
+  }
+
   window.addEventListener('flutter-first-frame', function () {
     var splash = document.getElementById('taqwa-splash');
     if (splash) splash.remove();
+    paintTop();
   }, { once: true });
 
   _flutter.loader.load();

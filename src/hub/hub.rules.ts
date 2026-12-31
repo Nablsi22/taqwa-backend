@@ -40,7 +40,7 @@ export const SALAM_MESSAGES: Readonly<Record<string, string>> = {
   FAJR: 'نلتقي في صلاة الفجر إن شاء الله',
   DUA: 'لا تنسني من دعائك',
   TAQABBAL: 'تقبّل الله منا ومنك',
-  QUIZ: 'جرّب مسابقة اليوم، وأرني نتيجتك!',
+  QUIZ: 'هيّا نتنافس في حفظ كتاب الله',
 };
 
 export type ChallengeAction =
