@@ -130716,7 +130716,7 @@ v(a){var s,r,q,p=null,o=t.p,n=A.a([],o),m=this.d
 if(m){s=this.c.a
 r=s?B.a8W:B.m
 B.b.G(n,A.a([new A.Nh(r,s?B.ax:B.aN,p),B.ap],o))}s=this.c
-n.push(A.d("\u062a\u0635\u0645\u064a\u0645 \u0648\u062a\u0637\u0648\u064a\u0631 \u0623\u0646\u0633 \u0627\u0644\u0646\u0627\u0628\u0644\u0633\u064a",p,p,p,p,p,A.J(p,p,s.a?B.BB:B.CB,p,p,p,p,p,"Cairo",p,p,12,p,p,p,p,1.5,!0,p,p,p,p,p,p,p,p),B.a2,B.u,p))
+n.push(A.d("\u062a\u0635\u0645\u064a\u0645 \u0648\u062a\u0637\u0648\u064a\u0631 \u0627\u0644\u0645\u0647\u0646\u062f\u0633 \u0623\u0646\u0633 \u0627\u0644\u0646\u0627\u0628\u0644\u0633\u064a",p,p,p,p,p,A.J(p,p,s.a?B.BB:B.CB,p,p,p,p,p,"Cairo",p,p,12,p,p,p,p,1.5,!0,p,p,p,p,p,p,p,p),B.a2,B.u,p))
 if(m){o=A.a([],o)
 for(q=0;q<2;++q)o.push(new A.afy(B.aLh[q],s,p))
 n.push(A.C(o,B.h,B.c,B.F,0,p,B.x))}return A.z(n,B.h,p,B.c,B.F)}}
@@ -154195,7 +154195,7 @@ return A.RN(B.aJ,(B.ex.ae(s)-0.5)*0.18,b)},
 $S:63}
 A.adj.prototype={
 v(a){var s,r,q,p,o,n=null,m=this.c
-if(m==null||m.a<=30)return B.aP
+if(m==null||m.a<=31)return B.aP
 s=B.at.t(0.3)
 r=m.b==null
 q=r?n:new A.aWi(m)
