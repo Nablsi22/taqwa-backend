@@ -3,7 +3,7 @@ import {
   calculatePages,
   getSurahMeta,
 } from '../../quran-metadata/quran-ayat-pages.util';
-import { CONTEST_RULES, CONTEST_TIERS, JUZ_STARTS } from './contest.rules';
+import { CONTEST_RULES, CONTEST_TIERS } from './contest.rules';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -120,12 +120,7 @@ export function weekStart(day: string): string {
  * NEXT     the coming Saturday
  */
 export type SaturdayState =
-  | 'LIT'
-  | 'OUT'
-  | 'EXCUSED'
-  | 'NONE'
-  | 'TODAY'
-  | 'NEXT';
+  'LIT' | 'OUT' | 'EXCUSED' | 'NONE' | 'TODAY' | 'NEXT';
 
 export interface SaturdayCell {
   day: string;
@@ -233,78 +228,6 @@ export function fajrStreak(
     today: attended.has(today),
     unbroken: total > 0 && !broken,
   };
-}
-
-// ── «المراحل»: the ajza' ──────────────────────────────────────────────────
-
-/** 1 … 30 */
-export function juzOf(surah: number, aya: number): number {
-  let j = 1;
-  for (let i = 1; i < JUZ_STARTS.length; i++) {
-    const [s, a] = JUZ_STARTS[i];
-    if (surah > s || (surah === s && aya >= a)) j = i + 1;
-    else break;
-  }
-  return j;
-}
-
-export interface JuzPath {
-  /** Ajza' recited to the instructor, in the order he reached them. */
-  opened: number[];
-  /** The juz of his latest recitation. */
-  current: number;
-  /** Not reached yet, in the order he is heading. */
-  ahead: number[];
-}
-
-/**
- * [passages] — his counted recitations, oldest first. A student who has not
- * recited yet starts at جزء عمّ, so he has something to play.
- */
-export function juzPath(
-  passages: readonly { surah: number; fromAya: number; toAya: number }[],
-): JuzPath {
-  const opened: number[] = [];
-  const steps: number[] = [];
-  let current = 0;
-  for (const p of passages) {
-    const from = juzOf(p.surah, p.fromAya);
-    const to = juzOf(p.surah, p.toAya);
-    for (let j = from; j <= to; j++) if (!opened.includes(j)) opened.push(j);
-    if (current && to !== current) steps.push(to - current);
-    current = to;
-  }
-  if (current === 0) {
-    current = 30;
-    opened.push(30);
-  }
-  // Which way he goes: his last move to a neighbouring juz; a beginner at
-  // the front of the mushaf goes forward, anyone else from عمّ backwards.
-  const move = [...steps].reverse().find((s) => Math.abs(s) === 1);
-  const dir = move ?? (current <= 5 ? 1 : -1);
-  const ahead: number[] = [];
-  for (let i = 1; i < 30; i++) {
-    const j = ((current - 1 + dir * i + 60) % 30) + 1;
-    if (!opened.includes(j)) ahead.push(j);
-  }
-  return { opened, current, ahead };
-}
-
-export const stageRef = (juz: number, level: number): string =>
-  `j${juz}l${level}`;
-
-/** Levels passed in a row from the first. */
-export function levelsDone(
-  juz: number,
-  best: ReadonlyMap<string, number>,
-): number {
-  let n = 0;
-  while (
-    n < CONTEST_RULES.levelsPerJuz &&
-    (best.get(stageRef(juz, n + 1)) ?? 0) >= CONTEST_RULES.passScore
-  )
-    n++;
-  return n;
 }
 
 /** 'مريم 22–58', 'سورة الأنفال كاملة'. */

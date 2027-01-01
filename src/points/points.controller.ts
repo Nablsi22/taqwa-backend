@@ -39,6 +39,9 @@ function parseTermId(raw?: string): number | undefined {
   return n;
 }
 
+/** More than the mosque will ever have: «everyone». */
+const ALL_STUDENTS = 5000;
+
 @Controller('api/v1/points')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class PointsController {
@@ -140,8 +143,11 @@ export class PointsController {
     @Query('instructorId') instructorId?: string,
     @Query('termId') termId?: string,
   ) {
+    const n = Number(limit ?? 20);
+    const asked = Number.isInteger(n) && n > 0 ? Math.min(n, ALL_STUDENTS) : 20;
     return this.pointsService.getLeaderboard({
-      limit: limit ? parseInt(limit, 10) : 20,
+      // Apps before 1.6.0 ask for a hundred where they mean everyone.
+      limit: asked === 100 ? ALL_STUDENTS : asked,
       instructorId,
       termId: parseTermId(termId),
     });

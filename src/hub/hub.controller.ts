@@ -11,6 +11,7 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -20,7 +21,6 @@ import { HubService, Viewer } from './hub.service';
 import { OccasionsService } from './occasions.service';
 import {
   CalendarQueryDto,
-  ChallengeDto,
   DhikrDto,
   HijriDateDto,
   HubSettingsDto,
@@ -108,32 +108,21 @@ export class HubController {
     return this.hub.markRead(viewerOf(req));
   }
 
-  // GET /api/v1/hub/challenge — today's challenge.
-  @Get('challenge')
-  @Roles('ADMIN', 'INSTRUCTOR', 'STUDENT')
-  challenge(@Request() req: Req) {
-    return this.hub.challenge(viewerOf(req));
-  }
-
-  // POST /api/v1/hub/challenge  { done }
-  @Post('challenge')
-  @Roles('STUDENT')
-  setChallenge(@Body() dto: ChallengeDto, @Request() req: Req) {
-    return this.hub.setChallenge(viewerOf(req), dto.done);
-  }
-
-  // GET /api/v1/hub/dhikr — the mosque's tasbih today.
+  // GET /api/v1/hub/dhikr — «صلوات المسجد» today.
   @Get('dhikr')
   @Roles('ADMIN', 'INSTRUCTOR', 'STUDENT')
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   dhikr(@Request() req: Req) {
     return this.hub.dhikr(viewerOf(req));
   }
 
-  // POST /api/v1/hub/dhikr  { count }
+  // POST /api/v1/hub/dhikr  { day, stream, total }
+  // The limit is per address, and the whole mosque shares one.
   @Post('dhikr')
   @Roles('STUDENT')
+  @Throttle({ default: { limit: 1500, ttl: 60_000 } })
   addDhikr(@Body() dto: DhikrDto, @Request() req: Req) {
-    return this.hub.addDhikr(viewerOf(req), dto.count);
+    return this.hub.addDhikr(viewerOf(req), dto);
   }
 
   // GET /api/v1/hub/quiz — today's board.
@@ -150,7 +139,8 @@ export class HubController {
     return this.hub.saveQuiz(viewerOf(req), dto);
   }
 
-  // GET /api/v1/hub/fajr-today — today's «فرسان الفجر».
+  // GET /api/v1/hub/fajr-today — today's «فرسان الفجر»: names for an
+  // instructor, numbers for a student.
   @Get('fajr-today')
   @Roles('ADMIN', 'INSTRUCTOR', 'STUDENT')
   fajrToday(@Request() req: Req) {

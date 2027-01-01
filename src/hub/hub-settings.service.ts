@@ -16,7 +16,7 @@ export interface HubSettings {
   officialTimes: Record<string, Record<PrayerKey, string>>;
   /** Syria's civil time, minutes east of UTC (180 since Oct 2022). */
   utcOffsetMinutes: number;
-  /** The mosque's shared tasbih goal for one day. */
+  /** «صلوات المسجد»: the students' shared goal for one day. */
   dhikrDailyGoal: number;
   /** The newest student build (pubspec «+N»); older apps show «تحديث متوفر». */
   latestStudentBuild: number | null;
@@ -234,7 +234,7 @@ export class HubSettingsService {
       ),
       dhikrDailyGoal: int(
         src.dhikrDailyGoal ?? 10_000,
-        'هدف التسبيح اليومي',
+        'هدف الصلوات اليومي',
         100,
         10_000_000,
       ),

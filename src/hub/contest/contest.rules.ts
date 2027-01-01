@@ -13,6 +13,10 @@
  *   • «نار الحماسة» is Saturday's alone. Coming keeps it burning, an absence
  *     puts it out, «غائب بعذر» and a Saturday with no record leave it as it is.
  *   • «حماسة الفجر» counts Fajr prayers in the mosque on consecutive days.
+ *   • «المراحل» ask each student from the juz he has reached (reached-juz.ts)
+ *     and from no other. Every wrong answer costs one of his five lives; they
+ *     all come back five hours after the last one lost, by the database's
+ *     clock. The questions and the marking are the server's (stage-quiz.ts).
  *
  * Nothing here writes a point: every number is read from the recitations,
  * attendance and points already recorded.
@@ -25,8 +29,8 @@ export const CONTEST_RULES = {
   streakDow: 6,
   /** The feed on the contest's page. */
   feedLimit: 40,
-  /** Fajr ranking: names listed, at most. */
-  fajrListLimit: 100,
+  /** Fajr ranking: names listed, at most (everyone, in practice). */
+  fajrListLimit: 2000,
   /** How far back Fajr records are read. */
   fajrDaysBack: 400,
   /** Standings are recomputed at most this often. */
@@ -35,9 +39,15 @@ export const CONTEST_RULES = {
   levelsPerJuz: 8,
   questionsPerLevel: 10,
   passScore: 8,
+  /** «الأرواح»: one lost with each wrong answer… */
+  lives: 5,
+  /** …and all back this long after the last one lost. */
+  livesBackHours: 5,
+  /** Fellow students sent with the road, at most: his حلقة, then the nearest. */
+  roadFriends: 150,
 } as const;
 
-/** hub_activity.kind of a passed or attempted stage level. */
+/** hub_activity.kind of a passed stage. */
 export const STAGE_KIND = 'STAGE';
 
 /** «المراتب» — by pages memorised in the contest. */

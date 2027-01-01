@@ -1,8 +1,8 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  * «بيت الطالب» — the student's home page: the mosque's day (prayer times,
- * Hijri date, Ramadan), who is in the app, a greeting between students, the
- * day's challenge, the mosque's shared tasbih and the daily quiz.
+ * Hijri date, Ramadan), who is in the app, a greeting between students and
+ * «صلوات المسجد»: the salawat all the students say together in a day.
  *
  * None of it earns or deducts points. Students talk to each other only in
  * the fixed phrases below — there is no free text anywhere — so nothing can
@@ -22,11 +22,19 @@ export const HUB_RULES = {
   /** How long the inbox looks back. */
   inboxDays: 30,
   inboxLimit: 60,
-  /** One tasbih report is at most this much (a phone sends every few seconds). */
-  dhikrMaxPerReport: 1000,
-  /** …and one student's day at most this much. */
-  dhikrMaxPerDay: 50_000,
-  /** Names listed in «فرسان الفجر اليوم». */
+  /** One student's salawat in a day, at most: no one fills the day alone. */
+  dhikrMaxPerDay: 10_000,
+  /**
+   * One report adds at most this much, and no more than hands could have
+   * tapped since the last one: [dhikrBurst] and [dhikrPerSecond] for each
+   * second between them. What is over stays on the phone for the next one.
+   */
+  dhikrMaxPerReport: 500,
+  dhikrBurst: 40,
+  dhikrPerSecond: 10,
+  /** Phones (or reinstalls) one student may count on in a day. */
+  dhikrStreamsPerDay: 24,
+  /** Names an instructor sees in «فرسان الفجر اليوم». */
   fajrNamesLimit: 60,
   quizBoardLimit: 10,
 } as const;
@@ -42,121 +50,3 @@ export const SALAM_MESSAGES: Readonly<Record<string, string>> = {
   TAQABBAL: 'تقبّل الله منا ومنك',
   QUIZ: 'هيّا نتنافس في حفظ كتاب الله',
 };
-
-export type ChallengeAction =
-  | 'AZKAR_MORNING'
-  | 'AZKAR_EVENING'
-  | 'TASBIH'
-  | 'QURAN'
-  | 'HIZB'
-  | 'FAJR'
-  | 'FRIENDS'
-  | 'NONE';
-
-export interface Challenge {
-  code: string;
-  title: string;
-  hint: string;
-  /** Where the app's button takes the student. */
-  action: ChallengeAction;
-}
-
-/**
- * «تحدّي اليوم» — one a day, in turn, the same for every student. Good deeds
- * only; each is a plain instruction with nothing to cite.
- */
-export const DAILY_CHALLENGES: readonly Challenge[] = [
-  {
-    code: 'MORNING_AZKAR',
-    title: 'اقرأ أذكار الصباح كاملة',
-    hint: 'من صفحة الأذكار في التطبيق',
-    action: 'AZKAR_MORNING',
-  },
-  {
-    code: 'TASBIH_100',
-    title: 'سبّح الله مئة تسبيحة',
-    hint: 'استعمل عدّاد التسبيح، وتُضاف تسبيحاتك إلى ورد المسجد',
-    action: 'TASBIH',
-  },
-  {
-    code: 'QURAN_PAGE',
-    title: 'اقرأ صفحة من القرآن الكريم',
-    hint: 'من المصحف في التطبيق أو من مصحفك',
-    action: 'QURAN',
-  },
-  {
-    code: 'FAJR_MASJID',
-    title: 'صلِّ الفجر في المسجد',
-    hint: 'وكن من فرسان الفجر',
-    action: 'FAJR',
-  },
-  {
-    code: 'REVIEW',
-    title: 'راجع آخر ما حفظته من القرآن',
-    hint: 'اقرأه غيباً ثم تأكّد من المصحف',
-    action: 'QURAN',
-  },
-  {
-    code: 'SALAWAT',
-    title: 'صلِّ على النبي ﷺ عشر مرات',
-    hint: 'اللهم صلِّ وسلّم على نبينا محمد',
-    action: 'TASBIH',
-  },
-  {
-    code: 'PARENTS',
-    title: 'ساعد والديك في عمل من أعمال البيت',
-    hint: 'دون أن يطلبا منك',
-    action: 'NONE',
-  },
-  {
-    code: 'HIZB',
-    title: 'اقرأ حزب الإمام النووي',
-    hint: 'من صفحة الحزب في التطبيق',
-    action: 'HIZB',
-  },
-  {
-    code: 'EVENING_AZKAR',
-    title: 'اقرأ أذكار المساء كاملة',
-    hint: 'من صفحة الأذكار في التطبيق',
-    action: 'AZKAR_EVENING',
-  },
-  {
-    code: 'SALAM_3',
-    title: 'ألقِ السلام على ثلاثة من إخوتك في المسجد',
-    hint: 'في المسجد أو من صفحة «إخوتي في المسجد»',
-    action: 'FRIENDS',
-  },
-  {
-    code: 'SADAQA',
-    title: 'تصدّق ولو بشيء يسير',
-    hint: 'ولو بابتسامة أو كلمة طيبة',
-    action: 'NONE',
-  },
-  {
-    code: 'DARS',
-    title: 'احضر درساً أو حلقة في المسجد',
-    hint: 'واجلس في الصف الأول',
-    action: 'NONE',
-  },
-  {
-    code: 'TASBIH_TAHMID',
-    title: 'قل «سبحان الله وبحمده، سبحان الله العظيم» عشر مرات',
-    hint: 'بالعدّاد أو على أصابعك',
-    action: 'TASBIH',
-  },
-  {
-    code: 'MULK',
-    title: 'اقرأ سورة الملك قبل النوم',
-    hint: 'من المصحف في التطبيق أو من مصحفك',
-    action: 'QURAN',
-  },
-];
-
-/** The day's challenge: day number since 1970 (Damascus), in turn. */
-export function challengeOf(day: string): Challenge {
-  const n = Math.round(Date.parse(`${day}T00:00:00Z`) / 86_400_000);
-  const i =
-    ((n % DAILY_CHALLENGES.length) + DAILY_CHALLENGES.length) %
-    DAILY_CHALLENGES.length;
-  return DAILY_CHALLENGES[i];
-}

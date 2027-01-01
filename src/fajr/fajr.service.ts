@@ -13,6 +13,16 @@ import { addDaysIso } from '../hub/calendar/hijri';
 import { FAJR_RULES } from './fajr.rules';
 import { FajrMarkDto } from './fajr.dto';
 
+/** A name that already begins with how he is addressed. */
+const TITLED =
+  /^(?:[أاآدم]\s*[./]|[أاآ]\s|(?:ال)?(?:[أا]ستاذة?|شيخ|دكتورة?|مهندسة?|حاجة?|[آا]نسة)(?![\u0621-\u064A]))/;
+
+/** «أ. محمد الخطيب»: a teacher is never named bare. */
+export const teacherTitle = (name: string): string => {
+  const n = name.trim();
+  return n === '' || TITLED.test(n) ? n : `أ. ${n}`;
+};
+
 /** Who is asking. `userId` is a user id; an instructor's own id differs. */
 export interface Viewer {
   userId: string;
@@ -108,7 +118,9 @@ export class FajrService {
       where: { userId: { in: unique } },
       select: { userId: true, fullName: true },
     });
-    const names = new Map(instructors.map((i) => [i.userId, i.fullName]));
+    const names = new Map(
+      instructors.map((i) => [i.userId, teacherTitle(i.fullName)]),
+    );
     for (const id of unique) if (!names.has(id)) names.set(id, 'الإدارة');
     return names;
   }

@@ -16,9 +16,9 @@ import { HubSettingsService } from './hub-settings.service';
 import { PresenceService } from './presence.service';
 import { OccasionsService } from './occasions.service';
 import { ContestService } from './contest/contest.service';
-import { HUB_RULES, SALAM_MESSAGES, challengeOf } from './hub.rules';
-import { addDaysIso } from './calendar/hijri';
-import { QuizResultDto, SalamDto } from './hub.dto';
+import { StagesService } from './contest/stages.service';
+import { HUB_RULES, SALAM_MESSAGES } from './hub.rules';
+import { DhikrDto, QuizResultDto, SalamDto } from './hub.dto';
 
 export interface Viewer {
   userId: string;
@@ -50,6 +50,7 @@ export class HubService {
     private readonly presence: PresenceService,
     private readonly occasions: OccasionsService,
     private readonly contest: ContestService,
+    private readonly stages: StagesService,
   ) {}
 
   private today(): string {
@@ -101,7 +102,6 @@ export class HubService {
     const day = this.today();
     const [
       s,
-      challenge,
       dhikr,
       fajr,
       quiz,
@@ -112,14 +112,13 @@ export class HubService {
       fajrStreak,
     ] = await Promise.all([
       this.settings.get(),
-      this.challengeState(me, day),
       this.dhikrState(me, day),
       this.fajrState(me, day),
       this.quizState(me, day),
       me ? this.unreadCount(me.userId) : Promise.resolve(0),
       this.occasions.active(),
       this.contest.summary(me?.studentId ?? null),
-      this.contest.currentJuz(me?.studentId ?? null),
+      this.stages.currentJuz(me?.studentId ?? null),
       this.contest.myFajr(me?.studentId ?? null),
     ]);
     return {
@@ -130,9 +129,16 @@ export class HubService {
       fajrStreak,
       onlineCount: this.othersOnline(me).length,
       unreadSalam,
-      challenge,
       dhikr,
-      fajr,
+      // Apps before 1.6.0 list names from «fajr»: a student's has none to
+      // list, and without it they leave that section out.
+      fajr: me ? null : fajr,
+      fajrDay: {
+        day,
+        count: fajr.count,
+        halaqa: fajr.halaqa,
+        me: fajr.me,
+      },
       quiz,
       update:
         s.latestStudentBuild != null
@@ -377,76 +383,26 @@ export class HubService {
   }
 
   // ───────────────────────────────────────────────────────────────────────
-  // تحدّي اليوم
-  // ───────────────────────────────────────────────────────────────────────
-
-  private async challengeState(me: Me | null, day: string) {
-    const c = challengeOf(day);
-    const [count] = await this.prisma.$queryRaw<{ n: number }[]>`
-      SELECT COUNT(*)::int AS n FROM "hub_activity"
-      WHERE "day" = ${day}::date AND "kind" = 'CHALLENGE' AND "ref" = ${c.code}`;
-
-    let done = false;
-    let streak = 0;
-    if (me) {
-      const rows = await this.prisma.$queryRaw<{ d: string }[]>`
-        SELECT to_char("day", 'YYYY-MM-DD') AS d FROM "hub_activity"
-        WHERE "user_id" = ${me.userId} AND "kind" = 'CHALLENGE'
-          AND "day" > (${day}::date - 400) AND "day" <= ${day}::date`;
-      const days = new Set(rows.map((r) => r.d));
-      done = days.has(day);
-      let cursor = done ? day : addDaysIso(day, -1);
-      while (days.has(cursor)) {
-        streak++;
-        cursor = addDaysIso(cursor, -1);
-      }
-    }
-    return {
-      day,
-      code: c.code,
-      title: c.title,
-      hint: c.hint,
-      action: c.action,
-      done,
-      doneCount: count?.n ?? 0,
-      streak,
-    };
-  }
-
-  async challenge(viewer: Viewer) {
-    return this.challengeState(await this.maybeMe(viewer), this.today());
-  }
-
-  async setChallenge(viewer: Viewer, done: boolean) {
-    const me = await this.me(viewer);
-    const day = this.today();
-    const c = challengeOf(day);
-    if (done) {
-      await this.prisma.$executeRaw`
-        INSERT INTO "hub_activity" ("id", "user_id", "day", "kind", "ref", "value")
-        VALUES (${randomUUID()}, ${me.userId}, ${day}::date, 'CHALLENGE', ${c.code}, 1)
-        ON CONFLICT ("user_id", "day", "kind", "ref") DO NOTHING`;
-    } else {
-      await this.prisma.$executeRaw`
-        DELETE FROM "hub_activity"
-        WHERE "user_id" = ${me.userId} AND "day" = ${day}::date AND "kind" = 'CHALLENGE'`;
-    }
-    this.presence.touch(me.studentId);
-    return this.challengeState(me, day);
-  }
-
-  // ───────────────────────────────────────────────────────────────────────
-  // ورد المسجد — the mosque's shared tasbih for the day
+  // «صلوات المسجد» — the salawat of all the students, one goal a day
   // ───────────────────────────────────────────────────────────────────────
 
   private async dhikrState(me: Me | null, day: string) {
     const s = await this.settings.get();
+    const userId = me?.userId ?? '';
     const [row] = await this.prisma.$queryRaw<
-      { total: number; people: number; mine: number }[]
+      {
+        total: number;
+        people: number;
+        mine: number;
+        streams: Record<string, number> | null;
+      }[]
     >`
-      SELECT COALESCE(SUM("value"), 0)::int AS total,
-             COUNT(*)::int AS people,
-             COALESCE(SUM(CASE WHEN "user_id" = ${me?.userId ?? ''} THEN "value" ELSE 0 END), 0)::int AS mine
+      SELECT COALESCE(SUM("value"), 0)::int AS "total",
+             COUNT(DISTINCT "user_id")::int AS "people",
+             COALESCE(SUM("value") FILTER (WHERE "user_id" = ${userId}), 0)::int AS "mine",
+             (SELECT "meta" FROM "hub_activity"
+              WHERE "user_id" = ${userId} AND "day" = ${day}::date
+                AND "kind" = 'DHIKR' AND "ref" = 'salawat') AS "streams"
       FROM "hub_activity"
       WHERE "day" = ${day}::date AND "kind" = 'DHIKR'`;
     return {
@@ -455,6 +411,8 @@ export class HubService {
       goal: s.dhikrDailyGoal,
       people: row?.people ?? 0,
       mine: me ? (row?.mine ?? 0) : null,
+      /** How much of each of his phones' counts is in [total]. */
+      streams: me ? (row?.streams ?? {}) : null,
     };
   }
 
@@ -462,21 +420,61 @@ export class HubService {
     return this.dhikrState(await this.maybeMe(viewer), this.today());
   }
 
-  async addDhikr(viewer: Viewer, count: number) {
+  async addDhikr(viewer: Viewer, dto: DhikrDto) {
     const me = await this.me(viewer);
     const day = this.today();
-    const n = Math.min(
-      Math.max(Math.trunc(count), 1),
-      HUB_RULES.dhikrMaxPerReport,
-    );
+    if (dto.count !== undefined) await this.countOld(me, day, dto.count);
+    // Counted on a day that is over: the phone is told the new one, and
+    // begins its count again.
+    else if (dto.day === day)
+      await this.countTo(me, day, dto.stream ?? '', dto.total ?? 0);
+    this.presence.touch(me.studentId);
+    return this.dhikrState(me, day);
+  }
+
+  /**
+   * Brings the day's row up to [total] on one phone's count. One statement,
+   * so two reports at the same moment are both right.
+   */
+  private async countTo(me: Me, day: string, stream: string, total: number) {
+    if (total <= 0) return;
+    const r = HUB_RULES;
+    await this.prisma.$executeRaw`
+      INSERT INTO "hub_activity" AS h
+        ("id", "user_id", "day", "kind", "ref", "value", "meta")
+      VALUES (${randomUUID()}, ${me.userId}, ${day}::date, 'DHIKR', 'salawat',
+              LEAST(${total}::int, ${r.dhikrMaxPerReport}::int),
+              jsonb_build_object(${stream}::text, LEAST(${total}::int, ${r.dhikrMaxPerReport}::int)))
+      ON CONFLICT ("user_id", "day", "kind", "ref") DO UPDATE
+        SET ("value", "meta", "updated_at") = (
+          SELECT LEAST(h."value" + n."add", ${r.dhikrMaxPerDay}::int),
+                 COALESCE(h."meta", '{}'::jsonb)
+                   || jsonb_build_object(${stream}::text, n."had" + n."add"),
+                 CURRENT_TIMESTAMP
+          FROM (
+            SELECT o."had",
+                   LEAST(
+                     GREATEST(${total}::int - o."had", 0),
+                     ${r.dhikrMaxPerReport}::int,
+                     ${r.dhikrBurst}::int + ${r.dhikrPerSecond}::int * GREATEST(
+                       EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP::timestamp - h."updated_at")), 0)::int
+                   ) AS "add"
+            FROM (SELECT COALESCE((h."meta" ->> ${stream}::text)::int, 0) AS "had") AS o
+          ) AS n
+        )
+        WHERE h."meta" -> ${stream}::text IS NOT NULL
+           OR (SELECT COUNT(*) FROM jsonb_object_keys(COALESCE(h."meta", '{}'::jsonb)))
+              < ${r.dhikrStreamsPerDay}::int`;
+  }
+
+  /** Apps before 1.6.0 send what is new since their last report. */
+  private async countOld(me: Me, day: string, count: number) {
     await this.prisma.$executeRaw`
       INSERT INTO "hub_activity" ("id", "user_id", "day", "kind", "ref", "value")
-      VALUES (${randomUUID()}, ${me.userId}, ${day}::date, 'DHIKR', 'tasbih', ${n}::int)
+      VALUES (${randomUUID()}, ${me.userId}, ${day}::date, 'DHIKR', 'tasbih', ${count}::int)
       ON CONFLICT ("user_id", "day", "kind", "ref") DO UPDATE
         SET "value" = LEAST("hub_activity"."value" + EXCLUDED."value", ${HUB_RULES.dhikrMaxPerDay}::int),
             "updated_at" = CURRENT_TIMESTAMP`;
-    this.presence.touch(me.studentId);
-    return this.dhikrState(me, day);
   }
 
   // ───────────────────────────────────────────────────────────────────────
@@ -550,6 +548,10 @@ export class HubService {
   // فرسان الفجر اليوم
   // ───────────────────────────────────────────────────────────────────────
 
+  /**
+   * Who prayed Fajr in the mosque today. A student is told how many, and how
+   * many of them are of his own حلقة; the names are for his instructors.
+   */
   private async fajrState(me: Me | null, day: string) {
     const logs = await this.prisma.pointsLog.findMany({
       where: {
@@ -557,17 +559,25 @@ export class HubService {
         sourceId: day,
         student: { deletedAt: null },
       },
-      select: { studentId: true, student: { select: { fullName: true } } },
+      select: {
+        studentId: true,
+        student: { select: { fullName: true, instructorId: true } },
+      },
       orderBy: { createdAt: 'asc' },
     });
     return {
       day,
       count: logs.length,
       me: me ? logs.some((l) => l.studentId === me.studentId) : null,
-      knights: logs.slice(0, HUB_RULES.fajrNamesLimit).map((l) => ({
-        studentId: l.studentId,
-        fullName: l.student.fullName,
-      })),
+      halaqa: me
+        ? logs.filter((l) => l.student.instructorId === me.instructorId).length
+        : null,
+      knights: me
+        ? []
+        : logs.slice(0, HUB_RULES.fajrNamesLimit).map((l) => ({
+            studentId: l.studentId,
+            fullName: l.student.fullName,
+          })),
     };
   }
 

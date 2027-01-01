@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -11,7 +10,7 @@ import { FAJR_RULES } from '../../fajr/fajr.rules';
 import { addDays, isCalendarDay } from '../../attendance-stats/meeting-days';
 import { getSurahMeta } from '../../quran-metadata/quran-ayat-pages.util';
 import { CalendarService } from '../calendar.service';
-import { CONTEST_RULES, CONTEST_TIERS, STAGE_KIND } from './contest.rules';
+import { CONTEST_RULES, CONTEST_TIERS } from './contest.rules';
 import {
   AttendanceMark,
   FajrStreak,
@@ -21,18 +20,15 @@ import {
   ScoredRow,
   fajrStreak,
   isCounted,
-  juzPath,
-  levelsDone,
   passageLabel,
   saturdayCells,
   saturdayStreak,
   scoreStudent,
   sharedRanks,
-  stageRef,
   tierIndex,
   weekStart,
 } from './contest.logic';
-import { ContestSettingsDto, StageResultDto } from './contest.dto';
+import { ContestSettingsDto } from './contest.dto';
 
 export interface ContestViewer {
   userId: string;
@@ -86,9 +82,9 @@ const OFF: ContestSettings = { enabled: false, start: null, end: null };
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
- * «المسابقة القرآنية الكبرى», «نار الحماسة», «حماسة الفجر» and the stages.
- * Reads what instructors already record; writes only the contest's dates
- * (app_settings) and a student's finished stage levels (hub_activity).
+ * «المسابقة القرآنية الكبرى», «نار الحماسة» and «حماسة الفجر». Reads what
+ * instructors already record; writes only the contest's dates
+ * (app_settings). The stages are in stages.service.ts.
  */
 @Injectable()
 export class ContestService {
@@ -615,97 +611,6 @@ export class ContestService {
   }
 
   // ───────────────────────────────────────────────────────────────────────
-  // «المراحل»
-  // ───────────────────────────────────────────────────────────────────────
-
-  /** Counted recitations of every course: what he has reached. */
-  private async path(studentId: string) {
-    const rows = await this.prisma.recitation.findMany({
-      where: {
-        studentId,
-        rating: { in: [...CONTEST_RULES.countedRatings] },
-      },
-      select: {
-        surahNumber: true,
-        surahNumbers: true,
-        startSurah: true,
-        startAya: true,
-        endAya: true,
-      },
-      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-    });
-    return juzPath(
-      rows.flatMap((r) => {
-        if (r.startSurah != null && r.startAya != null && r.endAya != null) {
-          return [
-            { surah: r.startSurah, fromAya: r.startAya, toAya: r.endAya },
-          ];
-        }
-        const surahs = r.surahNumbers?.length
-          ? r.surahNumbers
-          : [r.surahNumber];
-        return surahs.flatMap((n) => {
-          const meta = getSurahMeta(n);
-          return meta ? [{ surah: n, fromAya: 1, toAya: meta.numAyas }] : [];
-        });
-      }),
-    );
-  }
-
-  private async bestScores(userId: string): Promise<Map<string, number>> {
-    const rows = await this.prisma.$queryRaw<{ ref: string; best: number }[]>`
-      SELECT "ref", MAX("value")::int AS best FROM "hub_activity"
-      WHERE "user_id" = ${userId} AND "kind" = ${STAGE_KIND}
-      GROUP BY "ref"`;
-    return new Map(rows.map((r) => [r.ref, r.best]));
-  }
-
-  private async stageState(viewer: ContestViewer, studentId: string) {
-    const [path, best] = await Promise.all([
-      this.path(studentId),
-      this.bestScores(viewer.userId),
-    ]);
-    return {
-      current: path.current,
-      levels: CONTEST_RULES.levelsPerJuz,
-      questions: CONTEST_RULES.questionsPerLevel,
-      passScore: CONTEST_RULES.passScore,
-      opened: path.opened.map((juz) => ({ juz, done: levelsDone(juz, best) })),
-      ahead: path.ahead,
-    };
-  }
-
-  async stages(viewer: ContestViewer) {
-    const me = await this.myStudentId(viewer);
-    if (!me) throw new ForbiddenException('هذه الميزة لحسابات الطلاب');
-    return this.stageState(viewer, me);
-  }
-
-  async saveStage(viewer: ContestViewer, dto: StageResultDto) {
-    const me = await this.myStudentId(viewer);
-    if (!me) throw new ForbiddenException('هذه الميزة لحسابات الطلاب');
-    const state = await this.stageState(viewer, me);
-    const juz = state.opened.find((j) => j.juz === dto.juz);
-    if (!juz)
-      throw new ForbiddenException(
-        'يُفتح هذا الجزء حين تبدأ تسميعه عند أستاذك',
-      );
-    if (dto.level > juz.done + 1)
-      throw new ForbiddenException('أتمم المرحلة السابقة أولاً');
-    const ref = stageRef(dto.juz, dto.level);
-    await this.prisma.$executeRaw`
-      INSERT INTO "hub_activity" ("id", "user_id", "day", "kind", "ref", "value")
-      VALUES (${randomUUID()}, ${viewer.userId}, ${this.calendar.today()}::date, ${STAGE_KIND}, ${ref}, ${dto.score}::int)
-      ON CONFLICT ("user_id", "day", "kind", "ref") DO UPDATE
-        SET "value" = GREATEST("hub_activity"."value", EXCLUDED."value"),
-            "updated_at" = CURRENT_TIMESTAMP`;
-    return {
-      passed: dto.score >= CONTEST_RULES.passScore,
-      ...(await this.stageState(viewer, me)),
-    };
-  }
-
-  // ───────────────────────────────────────────────────────────────────────
   // For «يومي» — never fails the page
   // ───────────────────────────────────────────────────────────────────────
 
@@ -753,16 +658,6 @@ export class ContestService {
       };
     } catch (e) {
       this.logger.warn(`contest summary failed: ${String(e)}`);
-      return null;
-    }
-  }
-
-  /** The juz of his latest recitation: where the daily quiz asks from. */
-  async currentJuz(studentId: string | null): Promise<number | null> {
-    if (!studentId) return null;
-    try {
-      return (await this.path(studentId)).current;
-    } catch {
       return null;
     }
   }

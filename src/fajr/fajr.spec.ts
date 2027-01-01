@@ -5,7 +5,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { FajrService } from './fajr.service';
+import { FajrService, teacherTitle } from './fajr.service';
 import { FAJR_RULES } from './fajr.rules';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -161,7 +161,31 @@ describe('FajrService', () => {
       date: '2026-11-30',
       recordedBy: 'أنت',
     });
-    expect(res.courses[0].days[1].recordedBy).toBe('بلال');
+    expect(res.courses[0].days[1].recordedBy).toBe('أ. بلال');
+  });
+});
+
+describe('teacherTitle', () => {
+  it('puts «أ.» before a bare name, once', () => {
+    expect(teacherTitle(' محمد الخطيب ')).toBe('أ. محمد الخطيب');
+    expect(teacherTitle(teacherTitle('أحمد'))).toBe('أ. أحمد');
+  });
+
+  it('leaves a name that has its own title', () => {
+    for (const n of [
+      'أ.محمد',
+      'أ / محمد',
+      'الأستاذ محمد',
+      'الشيخ أحمد',
+      'د. سامر',
+      'الآنسة هدى',
+    ])
+      expect(teacherTitle(n)).toBe(n);
+  });
+
+  it('does not take a name for a title', () => {
+    expect(teacherTitle('الشيخاني محمد')).toBe('أ. الشيخاني محمد');
+    expect(teacherTitle('داود')).toBe('أ. داود');
   });
 });
 

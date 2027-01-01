@@ -488,8 +488,8 @@ model AppSetting {
   @@map("app_settings")
 }
 
-/// One student's day in «بيت الطالب»: kind CHALLENGE / DHIKR / QUIZ.
-/// Earns and deducts no points.
+/// One student's day in «بيت الطالب»: kind DHIKR (the mosque's salawat),
+/// STAGE (a stage he passed), QUIZ. Earns and deducts no points.
 model HubActivity {
   id        String   @id
   userId    String   @map("user_id")
@@ -535,4 +535,32 @@ model PriorMemorization {
   updatedBy String?  @map("updated_by")
 
   @@map("prior_memorization")
+}
+
+/// «المراحل»: a student's lives, and the juz an instructor set for him
+/// (src/hub/contest/stages.service.ts). hurtAt is the database's clock.
+model StagePlayer {
+  studentId String    @id @map("student_id")
+  lives     Int       @default(5) @db.SmallInt
+  hurtAt    DateTime? @map("hurt_at") @db.Timestamptz(3)
+  juz       Int?      @db.SmallInt
+  juzBy     String?   @map("juz_by")
+
+  @@map("stage_players")
+}
+
+/// The stage a student is playing, with its right answers: they never leave
+/// the server before he has answered. One row, and one for a revision.
+model StageAttempt {
+  id        String   @id @db.Uuid
+  studentId String   @map("student_id")
+  practice  Boolean
+  ref       String   @db.VarChar(12)
+  state     String   @default("OPEN") @db.VarChar(8)
+  questions Json
+  picks     Int[]    @default([]) @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([studentId, practice], map: "stage_attempts_student_practice_key")
+  @@map("stage_attempts")
 }

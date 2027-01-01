@@ -10,11 +10,18 @@ import { PhotosController } from './photos.controller';
 import { PhotosService } from './photos.service';
 import { ContestController } from './contest/contest.controller';
 import { ContestService } from './contest/contest.service';
+import { StagesController } from './contest/stages.controller';
+import { StagesService } from './contest/stages.service';
 
 /** «بيت الطالب». NotificationService comes from the global NotificationModule. */
 @Module({
   imports: [PrismaModule],
-  controllers: [HubController, PhotosController, ContestController],
+  controllers: [
+    HubController,
+    PhotosController,
+    ContestController,
+    StagesController,
+  ],
   providers: [
     HubService,
     CalendarService,
@@ -23,6 +30,7 @@ import { ContestService } from './contest/contest.service';
     OccasionsService,
     PhotosService,
     ContestService,
+    StagesService,
   ],
   exports: [CalendarService],
 })

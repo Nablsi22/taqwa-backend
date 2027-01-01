@@ -449,41 +449,46 @@ export class PointsService {
   }) {
     const { limit = 20, instructorId, termId } = params || {};
 
-    const studentWhere: Prisma.StudentWhereInput = { deletedAt: null };
-    if (instructorId) studentWhere.instructorId = instructorId;
-
-    const resolvedTermId = await this.resolveTermId(termId);
-    const termWhere = await this.resolveTermWhere(termId);
-
-    const students = await this.prisma.student.findMany({
-      where: studentWhere,
-      select: {
-        id: true,
-        fullName: true,
-        instructorId: true,
-        instructor: { select: { fullName: true } },
-        pointsLog: {
-          where: termWhere,
-          select: { amount: true },
+    // Totals and places come from the one ranking implementation; only the
+    // names are added here.
+    const [students, ranking, resolvedTermId] = await Promise.all([
+      this.prisma.student.findMany({
+        where: { deletedAt: null, ...(instructorId && { instructorId }) },
+        select: {
+          id: true,
+          fullName: true,
+          instructor: { select: { fullName: true } },
         },
-      },
-      orderBy: { fullName: 'asc' },
-    });
+        orderBy: { fullName: 'asc' },
+      }),
+      this.getMosqueRanking(termId),
+      this.resolveTermId(termId),
+    ]);
 
-    const ranked = students
+    const board = students
       .map((s) => ({
         id: s.id,
         fullName: s.fullName,
         instructorName: s.instructor.fullName,
-        totalPoints: s.pointsLog.reduce((sum, p) => sum + Number(p.amount), 0),
+        totalPoints: ranking.totals.get(s.id) ?? 0,
       }))
-      .sort((a, b) => b.totalPoints - a.totalPoints)
-      .slice(0, limit)
-      .map((s, index) => ({ ...s, rank: index + 1 }));
+      .sort((a, b) => b.totalPoints - a.totalPoints);
+
+    // Within one حلقة places are counted again among its own students; equal
+    // totals share a place either way.
+    let place = 0;
+    const ranked = board
+      .map((s, i) => {
+        if (i === 0 || s.totalPoints !== board[i - 1].totalPoints)
+          place = i + 1;
+        return { ...s, rank: place };
+      })
+      .slice(0, limit);
 
     // `termId` is additive — older clients ignore it, newer ones use it to
     // caption the board with the course it actually reflects.
-    return { data: ranked, termId: resolvedTermId };
+    // `total` is how many students there are, however many were asked for.
+    return { data: ranked, termId: resolvedTermId, total: board.length };
   }
 
   // ─────────────────────────────────────────────────────────────────────

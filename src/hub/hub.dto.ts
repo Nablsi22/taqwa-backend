@@ -13,8 +13,9 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
-import { HUB_RULES, SALAM_MESSAGES } from './hub.rules';
+import { SALAM_MESSAGES } from './hub.rules';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -66,19 +67,37 @@ export class SalamDto {
   code: string;
 }
 
-/** POST /hub/challenge — today's challenge done (or not after all). */
-export class ChallengeDto {
-  @IsBoolean()
-  done: boolean;
-}
-
-/** POST /hub/dhikr — tasbihs counted since the phone's last report. */
+/**
+ * POST /hub/dhikr — «صلوات المسجد».
+ *
+ * A phone sends how many it has counted today in all, not how many are new:
+ * sent twice, late or out of order, it can neither add one again nor lose
+ * one. [stream] names the phone's own count; [day] is the day it counted on.
+ */
 export class DhikrDto {
+  @ValidateIf((o: DhikrDto) => o.count === undefined)
+  @IsString()
+  @Matches(ISO_DAY, { message: 'التاريخ يجب أن يكون بصيغة YYYY-MM-DD' })
+  day?: string;
+
+  @ValidateIf((o: DhikrDto) => o.count === undefined)
+  @IsString()
+  @Matches(/^[a-z0-9]{8,24}$/, { message: 'العدّاد غير صالح' })
+  stream?: string;
+
+  @ValidateIf((o: DhikrDto) => o.count === undefined)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  total?: number;
+
+  /** Apps before 1.6.0: how many since the last report. */
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(HUB_RULES.dhikrMaxPerReport)
-  count: number;
+  @Max(1000)
+  count?: number;
 }
 
 /** POST /hub/quiz — the day's first attempt counts. */

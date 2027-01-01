@@ -23,7 +23,7 @@ import {
   HubSettings,
   HubSettingsService,
 } from './hub-settings.service';
-import { DAILY_CHALLENGES, SALAM_MESSAGES, challengeOf } from './hub.rules';
+import { SALAM_MESSAGES } from './hub.rules';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // «بيت الطالب» — what is being protected:
@@ -453,23 +453,7 @@ describe('HubSettingsService.sanitize', () => {
   });
 });
 
-describe('Daily challenge and greetings', () => {
-  it('gives every student the same challenge on a day, a new one the next', () => {
-    expect(challengeOf('2027-01-01')).toBe(challengeOf('2027-01-01'));
-    expect(challengeOf('2027-01-01').code).not.toBe(
-      challengeOf('2027-01-02').code,
-    );
-  });
-
-  it('cycles through every challenge', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < DAILY_CHALLENGES.length; i++) {
-      const d = new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10);
-      seen.add(challengeOf(d).code);
-    }
-    expect(seen.size).toBe(DAILY_CHALLENGES.length);
-  });
-
+describe('Greetings', () => {
   it('offers only fixed greetings', () => {
     for (const text of Object.values(SALAM_MESSAGES)) {
       expect(text.trim().length).toBeGreaterThan(0);

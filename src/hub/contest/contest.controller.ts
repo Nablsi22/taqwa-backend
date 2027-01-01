@@ -4,7 +4,6 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
-  Post,
   Put,
   Request,
   UseGuards,
@@ -14,7 +13,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { StudentPreviewGuard } from '../student-preview.guard';
 import { ContestService, ContestViewer } from './contest.service';
-import { ContestSettingsDto, StageResultDto } from './contest.dto';
+import { ContestSettingsDto } from './contest.dto';
 
 type Req = { user: { id: string; role: string } };
 
@@ -41,20 +40,6 @@ export class ContestController {
   @Roles('ADMIN', 'INSTRUCTOR', 'STUDENT')
   fajr(@Request() req: Req) {
     return this.contest.fajrStreaks(viewerOf(req));
-  }
-
-  // GET /api/v1/hub/contest/stages — the ajza' he has reached.
-  @Get('stages')
-  @Roles('STUDENT')
-  stages(@Request() req: Req) {
-    return this.contest.stages(viewerOf(req));
-  }
-
-  // POST /api/v1/hub/contest/stages  { juz, level, score }
-  @Post('stages')
-  @Roles('STUDENT')
-  saveStage(@Body() dto: StageResultDto, @Request() req: Req) {
-    return this.contest.saveStage(viewerOf(req), dto);
   }
 
   // GET /api/v1/hub/contest/settings

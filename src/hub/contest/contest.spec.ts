@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument --
    Hand-rolled Prisma doubles are untyped by design. */
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { isoDow } from '../../attendance-stats/meeting-days';
 import {
   calculatePages,
@@ -9,19 +9,14 @@ import {
 import {
   RecitedRow,
   fajrStreak,
-  juzOf,
-  juzPath,
-  levelsDone,
   passageLabel,
   saturdayCells,
   saturdayStreak,
   scoreStudent,
   sharedRanks,
-  stageRef,
   tierIndex,
   weekStart,
 } from './contest.logic';
-import { JUZ_STARTS } from './contest.rules';
 import { ContestService } from './contest.service';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -29,8 +24,8 @@ import { ContestService } from './contest.service';
 //   • the same points as the balance, from the first day on, any weekday;
 //   • a repeat has no part, and an ayah counts once;
 //   • the fire is Saturday's: an absence puts it out, an excuse does not;
-//   • Fajr counts consecutive days, and a day nobody recorded breaks no one;
-//   • a juz opens when the student recites from it to his instructor.
+//   • Fajr counts consecutive days, and a day nobody recorded breaks no one.
+// The stages have their own: stages.spec.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const row = (
@@ -210,52 +205,7 @@ describe('«حماسة الفجر»', () => {
   });
 });
 
-describe('«المراحل»', () => {
-  it('knows the thirty ajza’', () => {
-    expect(JUZ_STARTS).toHaveLength(30);
-    expect(juzOf(1, 1)).toBe(1);
-    expect(juzOf(18, 74)).toBe(15);
-    expect(juzOf(18, 75)).toBe(16);
-    expect(juzOf(20, 135)).toBe(16);
-    expect(juzOf(78, 1)).toBe(30);
-    expect(juzOf(114, 6)).toBe(30);
-  });
-
-  it('opens what he recited and heads on the way he goes', () => {
-    const p = juzPath([
-      { surah: 78, fromAya: 1, toAya: 40 },
-      { surah: 67, fromAya: 1, toAya: 30 },
-      { surah: 58, fromAya: 1, toAya: 22 },
-    ]);
-    expect(p.opened).toEqual([30, 29, 28]);
-    expect(p.current).toBe(28);
-    expect(p.ahead.slice(0, 3)).toEqual([27, 26, 25]);
-    expect(p.ahead).toHaveLength(27);
-  });
-
-  it('goes forward for a student who began at the front', () => {
-    const p = juzPath([
-      { surah: 2, fromAya: 1, toAya: 141 },
-      { surah: 2, fromAya: 142, toAya: 200 },
-    ]);
-    expect(p.current).toBe(2);
-    expect(p.ahead.slice(0, 2)).toEqual([3, 4]);
-  });
-
-  it('gives a beginner جزء عمّ', () => {
-    expect(juzPath([])).toMatchObject({ opened: [30], current: 30 });
-  });
-
-  it('counts passed levels in a row', () => {
-    const best = new Map([
-      [stageRef(16, 1), 10],
-      [stageRef(16, 2), 8],
-      [stageRef(16, 3), 7],
-      [stageRef(16, 4), 9],
-    ]);
-    expect(levelsDone(16, best)).toBe(2);
-  });
-
+describe('passages', () => {
   it('names a passage', () => {
     expect(passageLabel(8, 1, 75)).toBe('سورة الأنفال كاملة');
     expect(passageLabel(19, 22, 58)).toBe('مريم 22–58');
@@ -270,8 +220,6 @@ function build(opts: {
   recitations?: any[];
   attendance?: any[];
   fajr?: { studentId: string; sourceId: string }[];
-  passages?: any[];
-  stages?: { ref: string; best: number }[];
 }) {
   const writes: string[] = [];
   const names = [
@@ -289,7 +237,6 @@ function build(opts: {
         return Promise.resolve(opts.recitations ?? []);
       if (q.includes('"attendance"'))
         return Promise.resolve(opts.attendance ?? []);
-      if (q.includes('hub_activity')) return Promise.resolve(opts.stages ?? []);
       return Promise.resolve([]);
     }),
     $executeRaw: jest.fn((s: any) => {
@@ -302,7 +249,6 @@ function build(opts: {
       findUnique: jest.fn().mockResolvedValue({ id: 's1', deletedAt: null }),
     },
     pointsLog: { findMany: jest.fn().mockResolvedValue(opts.fajr ?? []) },
-    recitation: { findMany: jest.fn().mockResolvedValue(opts.passages ?? []) },
   };
   const calendar: any = { today: () => opts.today ?? '2027-01-12' };
   return { service: new ContestService(prisma, calendar), writes };
@@ -375,30 +321,6 @@ describe('ContestService', () => {
       ['s1', 2, 2],
     ]);
     expect(r.mine).toMatchObject({ current: 2, best: 2, today: true });
-  });
-
-  it('opens a stage only in order, and only in a juz he recited', async () => {
-    const { service, writes } = build({
-      passages: [{ startSurah: 19, startAya: 1, endAya: 98 }],
-      stages: [{ ref: 'j16l1', best: 9 }],
-    });
-    const s = await service.stages(student);
-    expect(s).toMatchObject({ current: 16, opened: [{ juz: 16, done: 1 }] });
-    await expect(
-      service.saveStage(student, { juz: 15, level: 1, score: 10 }),
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      service.saveStage(student, { juz: 16, level: 3, score: 10 }),
-    ).rejects.toThrow(ForbiddenException);
-    expect(writes).toHaveLength(0);
-    const ok = await service.saveStage(student, {
-      juz: 16,
-      level: 2,
-      score: 8,
-    });
-    expect(ok.passed).toBe(true);
-    expect(writes).toHaveLength(1);
-    expect(writes[0]).toContain('hub_activity');
   });
 
   it('checks the dates an admin gives', async () => {
